@@ -1,0 +1,76 @@
+{
+  "name": "aricilik-asistanim",
+  "productName": "Arıcılık Asistanım",
+  "version": "1.6.0",
+  "description": "Kovan takibi, mevsimsel arıcılık takvimi, besleme hesaplayıcı, oğul ve ana arı bölme planlayıcı, hastalık rehberi ve kapsamlı arıcılık ansiklopedisi.",
+  "main": "main.js",
+  "author": "Arıcılık Asistanım",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win nsis",
+    "test": "node tests/smoke.test.js"
+  },
+  "build": {
+    "appId": "com.aricilik.asistanim",
+    "productName": "Arıcılık Asistanım",
+    "copyright": "Copyright © 2026 Arıcılık Asistanım",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "gulay24414-sys",
+        "repo": "aricilik-asistanim"
+      }
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "shortcutName": "Arıcılık Asistanım",
+      "uninstallDisplayName": "Arıcılık Asistanım",
+      "language": "1055",
+      "installerLanguages": [
+        "tr_TR"
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

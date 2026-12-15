@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' file: data: blob:;" />
+  <title>Arıcılık Asistanım — Kovan Takip ve Rehber</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Arka Plan Dinamik Sahne & Hareketli Gölgelendirme Katmanı -->
+    <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
+
+    <!-- Arka Plan Turuncu Petek ve Sevimli Arı Gölgelemeleri -->
+    <div class="bee-backdrop" id="beeBackdrop" aria-hidden="true">
+      <svg viewBox="0 0 1200 860" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <radialGradient id="orangeGlow1" cx="85%" cy="15%" r="45%">
+            <stop offset="0%" style="stop-color: var(--bee-glow, rgba(249, 115, 22, 0.24));" />
+            <stop offset="100%" stop-color="rgba(249, 115, 22, 0)" />
+          </radialGradient>
+          <radialGradient id="orangeGlow2" cx="18%" cy="82%" r="48%">
+            <stop offset="0%" style="stop-color: var(--bee-glow-2, rgba(234, 88, 12, 0.22));" />
+            <stop offset="100%" stop-color="rgba(234, 88, 12, 0)" />
+          </radialGradient>
+          <pattern id="honeycomb" width="90" height="78" patternUnits="userSpaceOnUse">
+            <polygon points="45,2 86,21 86,57 45,76 4,57 4,21" fill="none" style="stroke: var(--honeycomb-stroke, rgba(234, 88, 12, 0.14));" stroke-width="1.6" />
+            <polygon points="45,10 78,25 78,53 45,68 12,53 12,25" style="fill: var(--honeycomb-fill, rgba(251, 146, 60, 0.04));" />
+          </pattern>
+          <filter id="beeShadow" x="-30%" y="-30%" width="160%" height="160%">
+            <feDropShadow dx="2" dy="6" stdDeviation="4" flood-color="rgba(154, 52, 18, 0.22)" />
+          </filter>
+          <g id="cute-bee" filter="url(#beeShadow)">
+            <ellipse cx="-13" cy="-16" rx="15" ry="10" transform="rotate(-24 -13 -16)" fill="rgba(255, 255, 255, 0.85)" stroke="rgba(194, 65, 12, 0.42)" stroke-width="1.6"/>
+            <ellipse cx="10" cy="-17" rx="14" ry="9.5" transform="rotate(22 10 -17)" fill="rgba(255, 255, 255, 0.82)" stroke="rgba(194, 65, 12, 0.38)" stroke-width="1.6"/>
+            <polygon points="-24,4 -31,4 -23,8" fill="rgba(92, 31, 12, 0.48)" />
+            <ellipse cx="0" cy="4" rx="23" ry="16" fill="rgba(249, 115, 22, 0.46)" stroke="rgba(154, 52, 18, 0.46)" stroke-width="1.6"/>
+            <path d="M-10,-10 Q-7,4 -10,18" fill="none" stroke="rgba(92, 31, 12, 0.44)" stroke-width="4.5" stroke-linecap="round"/>
+            <path d="M1,-11 Q4,4 1,19" fill="none" stroke="rgba(92, 31, 12, 0.44)" stroke-width="4.5" stroke-linecap="round"/>
+            <path d="M11,-8 Q13,4 11,16" fill="none" stroke="rgba(92, 31, 12, 0.40)" stroke-width="3.6" stroke-linecap="round"/>
+            <circle cx="23" cy="1" r="11" fill="rgba(154, 52, 18, 0.46)"/>
+            <circle cx="26.5" cy="-1.5" r="2.6" fill="rgba(255, 255, 255, 0.96)"/>
+            <circle cx="27.2" cy="-1.5" r="1.3" fill="rgba(67, 20, 7, 0.72)"/>
+            <ellipse cx="26" cy="4" rx="2.6" ry="1.6" fill="rgba(244, 63, 94, 0.42)"/>
+            <path d="M23,-9 Q28,-21 35,-18" fill="none" stroke="rgba(124, 45, 18, 0.46)" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="35.5" cy="-18" r="2" fill="rgba(234, 88, 12, 0.52)"/>
+            <path d="M18,-10 Q21,-22 27,-21" fill="none" stroke="rgba(124, 45, 18, 0.44)" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="27.5" cy="-21" r="1.8" fill="rgba(234, 88, 12, 0.50)"/>
+          </g>
+        </defs>
+        <rect width="1200" height="860" fill="url(#honeycomb)" />
+        <rect width="1200" height="860" fill="url(#orangeGlow1)" />
+        <rect width="1200" height="860" fill="url(#orangeGlow2)" />
+        <path d="M70,175 Q240,85 430,165 T790,135 T1105,215" fill="none" stroke="rgba(234, 88, 12, 0.28)" stroke-width="2.2" stroke-dasharray="7 9"/>
+        <path d="M120,695 Q350,605 595,695 T1035,615" fill="none" stroke="rgba(234, 88, 12, 0.26)" stroke-width="2.2" stroke-dasharray="7 9"/>
+        <path d="M460,435 Q640,360 840,445" fill="none" stroke="rgba(249, 115, 22, 0.24)" stroke-width="2" stroke-dasharray="5 8"/>
+        <use href="#cute-bee" transform="translate(1070, 145) scale(1.55) rotate(-14)" />
+        <use href="#cute-bee" transform="translate(215, 130) scale(1.15) rotate(12)" />
+        <use href="#cute-bee" transform="translate(970, 695) scale(1.75) rotate(-18)" />
+        <use href="#cute-bee" transform="translate(155, 725) scale(1.32) rotate(10)" />
+        <use href="#cute-bee" transform="translate(635, 415) scale(1.25) rotate(-6)" />
+        <use href="#cute-bee" transform="translate(860, 290) scale(0.95) rotate(-22)" />
+      </svg>
+    </div>
+
+    <aside class="sidebar">
+      <div class="sidebar-bees" id="sidebarBees" aria-hidden="true"></div>
+      <div class="brand">
+        <button type="button" class="brand-icon brand-icon-btn" id="brandLogoBtn" title="Logoyu değiştirmek için tıklayın">🐝</button>
+        <div>
+          <h1>Arıcılık Asistanım</h1>
+          <span id="sidebarApiaryName">Benim Arılığım</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <details open>
+          <summary class="nav-group-label" style="cursor:pointer;">▾ Arılık Yönetimi</summary>
+          <button class="nav-btn" data-tab="alerts">
+            <span class="nav-btn-left"><span class="nav-icon">🔔</span> Uyarılar & Bildirimler</span>
+            <span class="nav-badge" id="navTopAlertBadge" style="display:none;">0</span>
+          </button>
+          <button class="nav-btn active" data-tab="dashboard">
+            <span class="nav-btn-left"><span class="nav-icon">🏠</span> Genel Bakış</span>
+          </button>
+          <button class="nav-btn" data-tab="hives"><span class="nav-btn-left"><span class="nav-icon">🪵</span> Kovan, Kat & Çıta</span></button>
+          <button class="nav-btn" data-tab="health_card"><span class="nav-btn-left"><span class="nav-icon">🪪</span> Sağlık Karnesi</span></button>
+          <button class="nav-btn" data-tab="calendar"><span class="nav-btn-left"><span class="nav-icon">📅</span> Mevsimsel Takvim</span></button>
+          <button class="nav-btn" data-tab="feeding"><span class="nav-btn-left"><span class="nav-icon">🍯</span> Besleme & Hava</span></button>
+          <button class="nav-btn" data-tab="swarm"><span class="nav-btn-left"><span class="nav-icon">🌿</span> Oğul, Bölme & Soy Ağacı</span></button>
+        </details>
+
+        <details open>
+          <summary class="nav-group-label" style="cursor:pointer;">▾ Sağlık, Konum & Verim</summary>
+          <button class="nav-btn" data-tab="diseases"><span class="nav-btn-left"><span class="nav-icon">🩺</span> Hastalık & Erken Uyarı</span></button>
+          <button class="nav-btn" data-tab="locations"><span class="nav-btn-left"><span class="nav-icon">🗺️</span> Konaklama & Flora Haritası</span></button>
+          <button class="nav-btn" data-tab="yield"><span class="nav-btn-left"><span class="nav-icon">❄️</span> Verim & Kışlatma</span></button>
+          <button class="nav-btn" data-tab="records"><span class="nav-btn-left"><span class="nav-icon">💰</span> Hasat, Finans & Depo</span></button>
+        </details>
+
+        <details open>
+          <summary class="nav-group-label" style="cursor:pointer;">▾ Canlı İnternet & Gündem</summary>
+          <button class="nav-btn" data-tab="websearch"><span class="nav-btn-left"><span class="nav-icon">🌐</span> İnternet Arama</span></button>
+          <button class="nav-btn" data-tab="news"><span class="nav-btn-left"><span class="nav-icon">📰</span> Günlük Haberler</span></button>
+          <button class="nav-btn" data-tab="science"><span class="nav-btn-left"><span class="nav-icon">🔬</span> Bilimsel Çalışmalar</span></button>
+          <button class="nav-btn" data-tab="grants">
+            <span class="nav-btn-left"><span class="nav-icon">🏛️</span> Arıcı Hibeleri</span>
+            <span class="nav-badge" id="navGrantBadge" style="display:none;">Yeni</span>
+          </button>
+        </details>
+
+        <details>
+          <summary class="nav-group-label" style="cursor:pointer;">▾ Bilgi Bankası & Mevzuat</summary>
+          <button class="nav-btn" data-tab="guide_basics"><span class="nav-btn-left"><span class="nav-icon">📚</span> Temel Arıcılık & Irklar</span></button>
+          <button class="nav-btn" data-tab="guide_management"><span class="nav-btn-left"><span class="nav-icon">👑</span> Ana Arı & Koloni Yönetimi</span></button>
+          <button class="nav-btn" data-tab="guide_products"><span class="nav-btn-left"><span class="nav-icon">🧪</span> Bal Kalitesi & Arı Ürünleri</span></button>
+          <button class="nav-btn" data-tab="guide_legal">
+            <span class="nav-btn-left"><span class="nav-icon">⚖️</span> Yasal Mevzuat & Kayıt</span>
+            <span class="nav-badge" id="navLegalBadge" style="display:none;">!</span>
+          </button>
+        </details>
+
+        <details open>
+          <summary class="nav-group-label" style="cursor:pointer;">▾ Sistem & Kişiselleştirme</summary>
+          <button class="nav-btn" data-tab="general_notes"><span class="nav-btn-left"><span class="nav-icon">📝</span> Genel Notlar</span></button>
+          <button class="nav-btn" data-tab="settings"><span class="nav-btn-left"><span class="nav-icon">⚙️</span> Ayarlar, Tema & Mobil</span></button>
+        </details>
+      </nav>
+
+      <div class="sidebar-footer">
+        <strong id="sidebarRegion">Marmara Bölgesi</strong>
+        <div id="sidebarLocationDetail" style="font-size:11.5px; opacity:0.92; margin-bottom:2px;">İstanbul / Silivri</div>
+        <div id="sidebarToday">Tarih: —</div>
+        <div id="sidebarTime" class="sidebar-time">Saat: --:--:--</div>
+        <div id="sidebarQueenPin" class="sidebar-queen-pin" title="Uluslararası 5 Yıllık Ana Arı Renk Kodu"></div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <!-- Doğal Uçan, Çiçeğe Konan, Polen Taşıyan ve Kovana Giren Arılar -->
+        <div class="topbar-flying-bees" id="topbarFlyingBees" aria-hidden="true"></div>
+
+        <div class="topbar-title">
+          <h2 id="pageTitle">Genel Bakış</h2>
+          <p id="pageSubtitle">Kovanlarınızın durumu ve bu ay yapılması gerekenler</p>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="topbar-left-group">
+            <form class="topbar-search" id="topbarSearchForm">
+              <input type="text" id="topbarSearchInput" placeholder="İnternette arıcılık ara..." />
+              <button type="submit" class="btn btn-sm btn-primary" title="İnternette Ara">🔍</button>
+            </form>
+          </div>
+
+          <div class="topbar-center-group">
+            <div class="music-mini-bar" id="musicMiniBar" title="Klasik & Doğa Müziği">
+              <button type="button" class="btn btn-sm" id="btnMusicPrev" title="Önceki Parça">⏮️</button>
+              <button type="button" class="btn btn-sm" id="btnMusicToggle">🔇 Müzik</button>
+              <button type="button" class="btn btn-sm" id="btnMusicStop" title="Müziği Durdur">⏹️</button>
+              <button type="button" class="btn btn-sm" id="btnMusicNext" title="Sonraki Parça">⏭️</button>
+              <select id="selectMusicTrack" class="music-select" title="Müzik Seç">
+                <option value="classical-canon">🎻 Pachelbel — Re Majör Kanon</option>
+                <option value="classical-moonlight">🌙 Beethoven — Ay Işığı Sonatı</option>
+                <option value="classical-clairdelune">✨ Debussy — Clair de Lune</option>
+                <option value="classical-jesu">🎼 Bach — Jesu, Joy of Man's Desiring</option>
+                <option value="classical-bach">🎹 Bach — Do Majör Prelüd</option>
+                <option value="classical-air">🎻 Bach — Air on the G String</option>
+                <option value="classical-gymnopedie">🎹 Satie — Gymnopédie No. 1</option>
+                <option value="classical-gnossienne">🕯️ Satie — Gnossienne No. 1</option>
+                <option value="classical-chopin">🌃 Chopin — Noktürn</option>
+                <option value="classical-raindrop">🌧️ Chopin — Yağmur Damlası</option>
+                <option value="classical-vivaldi">🌸 Vivaldi — İlkbahar</option>
+                <option value="classical-largo">❄️ Vivaldi — Kış (Largo)</option>
+                <option value="classical-mozart">☀️ Mozart — Gece Müziği</option>
+                <option value="classical-elise">🍂 Beethoven — Für Elise</option>
+                <option value="classical-swan">🦢 Saint-Saëns — Kuğu</option>
+                <option value="classical-schubert">🕊️ Schubert — Ave Maria</option>
+                <option value="classical-brahms">🌟 Brahms — Ninni</option>
+                <option value="classical-handel">👑 Handel — Su Müziği</option>
+                <option value="classical-albinoni">🎻 Albinoni — Sol Minör Adagio</option>
+                <option value="apiary-morning">🐝 Arılık Sabahı (Doğa)</option>
+                <option value="stream-rain">💧 Dere & Yağmur (Doğa)</option>
+                <option value="night-crickets">🦗 Gece Cırcırları (Doğa)</option>
+              </select>
+              <input type="range" id="musicVolumeSlider" min="0" max="100" value="35" class="music-vol" title="Ses Seviyesi" />
+              <button type="button" class="btn btn-sm" id="btnMusicPickTop" title="Bilgisayardan MP3 / Ses Dosyası Aç">📂 MP3</button>
+              <button type="button" class="btn btn-sm" id="btnYoutubeTop" title="Köşe YouTube Video Oynatıcı">📺 YouTube</button>
+            </div>
+          </div>
+
+          <div class="topbar-right-group">
+            <button class="btn btn-sm" id="btnDayPhasePill" title="Gündüz / Akşamüstü / Gece Döngüsü">☀️ Gündüz</button>
+            <button class="btn btn-sm" id="btnMobileQrQuick" title="iPhone Uygulama & QR Etiketler">📱 Mobil & QR</button>
+            <button class="btn btn-sm" id="btnThemePicker">🎨 Tema</button>
+            <button class="btn btn-sm" id="btnQuickInspection">+ Muayene</button>
+            <button class="btn btn-sm" id="btnQuickFeeding">+ Besleme</button>
+            <button class="btn btn-sm" id="btnQuickVarroa">+ Varroa</button>
+            <button class="btn btn-sm btn-primary" id="btnAddHive">+ Kovan</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content" id="mainContent"></main>
+
+      <!-- Alt Kısım Hibe ve Mevzuat Haber Altyazı Bandı -->
+      <footer class="news-ticker-bar" id="newsTickerBar">
+        <div class="ticker-label" id="newsTickerLabel">📢 HİBE & MEVZUAT</div>
+        <div class="ticker-viewport">
+          <div class="ticker-track" id="newsTickerTrack">
+            <span class="ticker-item">Güncel arıcılık hibeleri ve mevzuat gelişmeleri yükleniyor...</span>
+          </div>
+        </div>
+        <button type="button" class="ticker-refresh-btn" id="btnRefreshTicker" title="Haberleri Güncelle">🔄</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Ortak Modal -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" id="modalBox">
+      <div class="modal-header">
+        <h3 id="modalTitle">Başlık</h3>
+        <button class="btn btn-sm" id="modalCloseBtn">✕</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Kaydedildi</div>
+
+  <script src="shared/utils.js"></script>
+  <script src="qr.js"></script>
+  <script src="knowledge.js"></script>
+  <script src="scenes.js"></script>
+  <script src="features.js"></script>
+  <script src="featuresExtra.js"></script>
+  <script src="musicEngine.js"></script>
+  <script src="modules/alertsCalendar.js"></script>
+  <script src="modules/colonyGuide.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

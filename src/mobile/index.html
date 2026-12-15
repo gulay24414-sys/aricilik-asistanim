@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Arıcılık Asistanım — Mobil</title>
+  <meta name="theme-color" content="#b45309" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Arıcılık" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/mobile.css" />
+  <script>
+    window.onerror = function (msg) {
+      var el = document.getElementById('mContent');
+      if (el) el.innerHTML = '<div class="m-card"><h3>⚠️ Mobil Yükleme Hatası</h3><p>' + String(msg) + '</p><p class="m-sub">Lütfen bu adresi telefonun kendi tarayıcısında (Chrome / Safari) açın.</p></div>';
+    };
+  </script>
+</head>
+<body>
+  <div class="m-shell">
+    <header class="m-header">
+      <div class="m-brand">
+        <span class="m-logo">🐝</span>
+        <div>
+          <h1 id="mApiaryName">Arıcılık Asistanım</h1>
+          <div class="m-status-line">
+            <span id="mNetBadge" class="m-pill">Çevrimiçi</span>
+            <span id="mQueueBadge" class="m-pill warn" style="display:none;">0 Bekleyen</span>
+          </div>
+        </div>
+      </div>
+      <div class="m-header-actions">
+        <button type="button" class="m-icon-btn" id="btnTopInstall" title="Ana Ekrana Ekle / Kur" style="display:none;">📲</button>
+        <button type="button" class="m-icon-btn" id="btnTopTheme" title="Tema & Gece Modu">🎨</button>
+        <button type="button" class="m-icon-btn" id="btnTopVoice" title="Sesli Komut">🎙️</button>
+        <button type="button" class="m-icon-btn" id="btnTopSync" title="Senkronize Et">🔄</button>
+      </div>
+    </header>
+
+    <main class="m-content" id="mContent"><div class="m-card"><p style="margin:0;">🐝 Arıcılık Asistanım yükleniyor...</p></div></main>
+
+    <nav class="m-tabbar">
+      <button type="button" class="m-tab active" data-mtab="hives"><span>🪵</span><small>Kovanlar</small></button>
+      <button type="button" class="m-tab" data-mtab="calendar"><span>📅</span><small>Takvim</small></button>
+      <button type="button" class="m-tab" data-mtab="analyze"><span>🩺</span><small>Foto Analiz</small></button>
+      <button type="button" class="m-tab" data-mtab="qr"><span>📷</span><small>QR / NFC</small></button>
+      <button type="button" class="m-tab" data-mtab="alerts"><span>🔔</span><small>Uyarılar</small><em class="m-dot" id="mAlertDot" style="display:none;">0</em></button>
+      <button type="button" class="m-tab" data-mtab="notes"><span>📝</span><small>Notlar</small></button>
+      <button type="button" class="m-tab" data-mtab="voice"><span>🎙️</span><small>Komut</small></button>
+      <button type="button" class="m-tab" data-mtab="sync"><span>☁️</span><small>Senkron</small></button>
+    </nav>
+  </div>
+
+  <div class="m-modal-backdrop" id="mModalBackdrop">
+    <div class="m-modal">
+      <div class="m-modal-head">
+        <h3 id="mModalTitle">Detay</h3>
+        <button type="button" class="m-btn m-btn-sm" id="mModalClose">✕</button>
+      </div>
+      <div id="mModalBody"></div>
+    </div>
+  </div>
+
+  <div class="m-toast" id="mToast">Kaydedildi</div>
+
+  <script src="/utils.js"></script>
+  <script src="/qr.js"></script>
+  <script src="/mobile.js"></script>
+</body>
+</html>

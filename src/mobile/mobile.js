@@ -1,0 +1,3113 @@
+(function () {
+  const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
+  const DATA_KEY = 'aricilik_mobile_data';
+  const QUEUE_KEY = 'aricilik_mobile_queue';
+  const SERVER_URL_KEY = 'aricilik_mobile_server_url';
+  const THEME_PREF_KEY = 'aricilik_mobile_theme_pref';
+
+  const MOB_THEMES = [
+    { id: 'honey', label: '🍯 Klasik Bal' },
+    { id: 'forest', label: '🌲 Orman & Arılık' },
+    { id: 'meadow', label: '🌸 Lavanta & Mera' },
+    { id: 'sunset', label: '🌅 Gün Batımı' },
+    { id: 'winter', label: '❄️ Kış & Karlı' }
+  ];
+
+  function loadThemePref() {
+    try {
+      const raw = localStorage.getItem(THEME_PREF_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (_e) {}
+    return { mode: 'sync', theme: 'honey', dark: false, bigUi: false };
+  }
+
+  function mapDesktopTheme(settings) {
+    const s = settings || {};
+    const dt = String(s.theme || 'orange-honey').toLowerCase();
+    let theme = 'honey';
+    if (dt.includes('forest') || dt.includes('green') || dt.includes('emerald')) theme = 'forest';
+    else if (dt.includes('lavender') || dt.includes('meadow') || dt.includes('purple')) theme = 'meadow';
+    else if (dt.includes('sunset') || dt.includes('rose') || dt.includes('red')) theme = 'sunset';
+    else if (dt.includes('winter') || dt.includes('blue') || dt.includes('frost') || dt.includes('sky')) theme = 'winter';
+    const dark = s.dayNightOverride === 'night' || dt.includes('night') || dt.includes('dark');
+    return { theme, dark };
+  }
+
+  function applyMobileTheme() {
+    const pref = mState.themePref || loadThemePref();
+    let theme = pref.theme || 'honey';
+    let dark = Boolean(pref.dark);
+    if (pref.mode === 'sync' && mState.data && mState.data.settings) {
+      const mapped = mapDesktopTheme(mState.data.settings);
+      theme = mapped.theme;
+      dark = mapped.dark;
+    }
+    const root = document.documentElement;
+    if (theme === 'honey') root.removeAttribute('data-mtheme');
+    else root.setAttribute('data-mtheme', theme);
+    if (dark) root.setAttribute('data-mdark', '1');
+    else root.removeAttribute('data-mdark');
+    if (pref.bigUi) root.setAttribute('data-mbig', '1');
+    else root.removeAttribute('data-mbig');
+
+    let customBg = pref.customBg || '';
+    if (pref.mode === 'sync' && mState.data && mState.data.settings && mState.data.settings.customBgColor) {
+      customBg = mState.data.settings.customBgColor;
+    }
+    if (customBg) {
+      document.body.style.background = customBg;
+      document.body.style.backgroundImage = 'none';
+    } else {
+      document.body.style.background = '';
+      document.body.style.backgroundImage = '';
+    }
+
+    const s = (mState.data && mState.data.settings) || {};
+    const topbar = document.querySelector('.m-topbar');
+    const logoBg = pref.logoBg || (pref.mode === 'sync' ? s.logoBgColor : '') || '';
+    if (topbar) topbar.style.background = logoBg || '';
+    if (pref.mode === 'sync') {
+      if (s.fontFamily) document.body.style.fontFamily = s.fontFamily;
+      if (s.fontWeight) document.body.style.fontWeight = String(s.fontWeight);
+    }
+  }
+
+  function saveThemePref(next) {
+    mState.themePref = next;
+    localStorage.setItem(THEME_PREF_KEY, JSON.stringify(next));
+    applyMobileTheme();
+  }
+
+  const mState = {
+    tab: 'hives',
+    selectedHiveId: null,
+    data: null,
+    queue: [],
+    serverUrl: window.location.origin,
+    isOnline: navigator.onLine,
+    lastSync: null,
+    listening: false,
+    recording: false,
+    lastTranscript: '',
+    qrStream: null,
+    qrScanning: false,
+    deferredInstallPrompt: null,
+    installDismissed: localStorage.getItem('aricilik_install_dismissed') === '1',
+    calYear: new Date().getFullYear(),
+    calMonth: new Date().getMonth(),
+    lastAiQueenBox: null,
+    themePref: loadThemePref()
+  };
+
+  function isStandaloneApp() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
+  function getMobilePlatform() {
+    const ua = navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/i.test(ua);
+    const isSafari = isIos && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+    return { isIos, isAndroid, isSafari };
+  }
+
+  function openInstallGuideModal() {
+    const { isIos, isAndroid, isSafari } = getMobilePlatform();
+    const curUrl = window.location.href.split('#')[0];
+    openModal('📲 Telefona Kur (Ana Ekrana Ekle)', `
+      <div style="font-size:13.5px; line-height:1.55;">
+        ${isIos ? `
+          ${!isSafari ? `
+            <div class="m-alert danger" style="margin-bottom:10px;">
+              <h4>⚠️ Safari ile Açmalısınız</h4>
+              <p>iPhone'da "Ana Ekrana Ekle" özelliği yalnızca <strong>Safari</strong> tarayıcısında görünür. Aşağıdaki butondan adresi kopyalayıp Safari'de açın.</p>
+            </div>
+          ` : `
+            <div class="m-alert" style="margin-bottom:10px;">
+              <h4>🍎 iPhone Safari Kurulumu</h4>
+              <p>Aşağıdaki 3 adımı uygulayarak uygulamayı telefonunuza kurabilirsiniz:</p>
+            </div>
+          `}
+          <ol style="padding-left:18px; margin:8px 0 12px;">
+            <li>Safari'nin alt ortasındaki <strong>Paylaş (⬆️)</strong> simgesine dokunun.</li>
+            <li>Açılan menüyü biraz aşağı kaydırıp <strong>"Ana Ekrana Ekle"</strong> seçeneğine dokunun.</li>
+            <li>Sağ üstten <strong>"Ekle"</strong> butonuna basın.</li>
+          </ol>
+        ` : isAndroid ? `
+          <div class="m-alert" style="margin-bottom:10px;">
+            <h4>🤖 Android Kurulumu ("Bu uygulama yüklenemez" Hatası Çözümü)</h4>
+            <p>Yerel Wi-Fi (<code>http://</code>) üzerinden bağlandığınızda Chrome'un "Yükle" butonu bazen <em>"Bu uygulama yüklenemez"</em> uyarısı verir. Bunu 2 kolay yoldan çözebilirsiniz:</p>
+          </div>
+          <ol style="padding-left:18px; margin:8px 0 10px;">
+            <li><strong>En Hızlı Yol (Kısayol Oluştur):</strong> Chrome sağ üst <strong>⋮ (Üç Nokta)</strong> → <strong>"Ana ekrana ekle"</strong> dediğinizde açılan kutuda <em>"Yükle"</em> yerine <strong>"Kısayol oluştur"</strong> seçeneğine dokunun. Hemen ana ekrana simge olarak eklenir!</li>
+            <li><strong>Tam Uygulama (WebAPK) Olarak Kurmak İçin:</strong> Chrome adres çubuğuna <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> yazın, kutucuğa aşağıdaki adresi (<code>${esc(window.location.origin)}</code>) yapıştırıp <strong>Enabled</strong> yapın ve <strong>Relaunch</strong> deyin. Sonra <strong>⋮ → Uygulamayı yükle</strong> sorunsuz çalışır.</li>
+          </ol>
+        ` : `
+          <p>Tarayıcı menüsünden <strong>"Ana ekrana ekle"</strong> veya <strong>"Uygulamayı yükle"</strong> seçeneğini kullanarak cihazınıza kurabilirsiniz.</p>
+        `}
+        <div class="m-field" style="margin-top:10px;">
+          <label>Uygulama Adresi (Kopyalayıp Safari / Chrome'a yapıştırabilirsiniz)</label>
+          <input type="text" readonly value="${esc(curUrl)}" id="mobInstallUrlBox" />
+        </div>
+        <div class="m-actions-row">
+          <button type="button" class="m-btn m-btn-primary" id="btnCopyInstallUrl">🔗 Adresi Kopyala</button>
+          <button type="button" class="m-btn" id="btnCloseInstallGuide">Tamam</button>
+        </div>
+      </div>
+    `);
+    const copyBtn = document.getElementById('btnCopyInstallUrl');
+    if (copyBtn) {
+      copyBtn.onclick = () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(curUrl).catch(() => {});
+        else {
+          const box = document.getElementById('mobInstallUrlBox');
+          if (box) { box.select(); document.execCommand('copy'); }
+        }
+        showToast('Adres kopyalandı!');
+      };
+    }
+    const closeBtn = document.getElementById('btnCloseInstallGuide');
+    if (closeBtn) closeBtn.onclick = closeModal;
+  }
+
+  async function triggerInstallOrGuide() {
+    if (mState.deferredInstallPrompt) {
+      try {
+        mState.deferredInstallPrompt.prompt();
+        const choice = await mState.deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          mState.deferredInstallPrompt = null;
+          showToast('Uygulama kuruluyor!');
+          render();
+          return;
+        }
+      } catch (_e) {}
+    }
+    openInstallGuideModal();
+  }
+
+  function esc(v) {
+    if (U.escapeHtml) return U.escapeHtml(v);
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function todayIso() {
+    if (U.todayIso) return U.todayIso();
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function addDaysIso(iso, days) {
+    if (U.addDaysIso) return U.addDaysIso(iso, days);
+    const p = String(iso || todayIso()).split('-').map(Number);
+    const d = new Date(p[0], p[1] - 1, p[2]);
+    d.setDate(d.getDate() + Number(days));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatTr(iso) {
+    if (U.formatDateTr) return U.formatDateTr(iso);
+    if (!iso) return '—';
+    const p = String(iso).slice(0, 10).split('-');
+    return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : iso;
+  }
+
+  function daysBetween(iso) {
+    if (U.daysBetween) return U.daysBetween(iso);
+    if (!iso) return 999;
+    const t1 = new Date(iso).getTime();
+    const t2 = new Date(todayIso()).getTime();
+    if (Number.isNaN(t1)) return 999;
+    return Math.floor((t2 - t1) / 86400000);
+  }
+
+  function getQueenColor(year) {
+    const d = Number(year) % 10;
+    if (d === 1 || d === 6) return { name: 'Beyaz', hex: '#f8fafc' };
+    if (d === 2 || d === 7) return { name: 'Sarı', hex: '#facc15' };
+    if (d === 3 || d === 8) return { name: 'Kırmızı', hex: '#ef4444' };
+    if (d === 4 || d === 9) return { name: 'Yeşil', hex: '#22c55e' };
+    return { name: 'Mavi', hex: '#3b82f6' };
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('mToast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(DATA_KEY);
+      if (raw) mState.data = JSON.parse(raw);
+      else if (window.__OFFLINE_SNAPSHOT__) mState.data = window.__OFFLINE_SNAPSHOT__;
+    } catch (_e) {
+      if (window.__OFFLINE_SNAPSHOT__) mState.data = window.__OFFLINE_SNAPSHOT__;
+    }
+    if (!mState.data) {
+      mState.data = {
+        settings: { apiaryName: 'Benim Arılığım', inspectionIntervalDays: 10 },
+        hives: [],
+        inspections: [],
+        feedings: [],
+        varroaLogs: [],
+        queenEvents: [],
+        voiceNotes: [],
+        tasks: [],
+        inventory: {},
+        inventoryThresholds: {}
+      };
+    }
+    try {
+      const q = localStorage.getItem(QUEUE_KEY);
+      mState.queue = q ? JSON.parse(q) : [];
+    } catch (_e) { mState.queue = []; }
+    const curOrigin = (window.location && window.location.origin) ? window.location.origin.replace(/\/+$/, '') : '';
+    const isLanHttp = curOrigin.startsWith('http') && !curOrigin.includes('localhost') && !curOrigin.includes('127.0.0.1');
+    const savedSrv = localStorage.getItem(SERVER_URL_KEY);
+    if (isLanHttp) {
+      mState.serverUrl = curOrigin;
+      localStorage.setItem(SERVER_URL_KEY, curOrigin);
+    } else if (savedSrv) {
+      mState.serverUrl = savedSrv;
+    }
+  }
+
+  function saveLocal() {
+    localStorage.setItem(DATA_KEY, JSON.stringify(mState.data));
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(mState.queue));
+    updateHeaderBadges();
+  }
+
+  function queueMutation(type, item) {
+    mState.queue.push({ type, item, queuedAt: new Date().toISOString() });
+    saveLocal();
+    if (navigator.onLine) {
+      syncWithDesktop(true);
+    }
+  }
+
+  function buildSyncPayload() {
+    const payload = {
+      inspections: [],
+      feedings: [],
+      varroaLogs: [],
+      queenEvents: [],
+      voiceNotes: [],
+      generalNotes: [],
+      hivesPatch: [],
+      tasks: [],
+      deletedIds: [],
+      settingsPatch: null
+    };
+    for (const q of mState.queue) {
+      if (q.type === 'settingsPatch' && q.item) {
+        payload.settingsPatch = { ...(payload.settingsPatch || {}), ...q.item };
+      } else if (payload[q.type]) {
+        payload[q.type].push(q.item);
+      }
+    }
+    return payload;
+  }
+
+  async function syncWithDesktop(silent = false) {
+    if (mState.syncing) return false;
+    mState.syncing = true;
+    const topBtn = document.getElementById('btnTopSync');
+    if (topBtn) topBtn.classList.add('syncing');
+    if (!silent) showToast('Masaüstü ile senkronize ediliyor...');
+
+    const originBase = (window.location && window.location.origin ? window.location.origin : '').replace(/\/+$/, '');
+    const primaryBase = (mState.serverUrl || originBase).replace(/\/+$/, '');
+    const candidates = (originBase.startsWith('http') && originBase !== primaryBase)
+      ? [primaryBase, originBase]
+      : [primaryBase];
+
+    let lastErr = null;
+    try {
+      for (const base of candidates) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+        const fetchOpts = ctrl ? { signal: ctrl.signal } : {};
+        try {
+          if (mState.queue.length > 0) {
+            const res = await fetch(`${base}/api/sync`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(buildSyncPayload()),
+              ...fetchOpts
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const json = await res.json();
+            if (json && json.ok && json.data) {
+              mState.data = json.data;
+              mState.queue = [];
+              mState.serverUrl = base;
+              localStorage.setItem(SERVER_URL_KEY, base);
+              mState.lastSync = new Date().toISOString();
+              saveLocal();
+              if (!silent) showToast('Masaüstü ile senkronize edildi!');
+              render();
+              return true;
+            }
+            if (!silent) showToast('Masaüstü senkronizasyon yanıtı geçersiz.');
+          } else {
+            const res = await fetch(`${base}/api/data`, fetchOpts);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const json = await res.json();
+            if (json && json.ok && json.data) {
+              mState.data = json.data;
+              mState.serverUrl = base;
+              localStorage.setItem(SERVER_URL_KEY, base);
+              mState.lastSync = new Date().toISOString();
+              saveLocal();
+              if (!silent) showToast('Güncel veriler masaüstünden alındı.');
+              render();
+              return true;
+            }
+            if (!silent) showToast('Masaüstünden veri alınamadı.');
+          }
+          break;
+        } catch (err) {
+          lastErr = err;
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+      if (lastErr && !silent) {
+        showToast(`Masaüstüne ulaşılamadı (${primaryBase}). Bilgisayar açık ve aynı Wi-Fi ağında olmalı.`);
+      }
+    } finally {
+      mState.syncing = false;
+      const btnAfter = document.getElementById('btnTopSync');
+      if (btnAfter) btnAfter.classList.remove('syncing');
+      updateHeaderBadges();
+    }
+    return false;
+  }
+
+  function computeReminders() {
+    const d = mState.data || {};
+    const hives = d.hives || [];
+    const alerts = [];
+    const today = todayIso();
+
+    // 1. Ana arı 3-5-8 kuralı
+    (d.queenEvents || []).forEach((ev) => {
+      const hive = hives.find((h) => h.id === ev.hiveId);
+      const hName = hive ? hive.name : 'Kovan';
+      const offset = ev.stage === 'larva' ? 4 : ev.stage === 'cell' ? 9 : 0;
+      const emerge = addDaysIso(ev.date, 16 - offset);
+      const mateStart = addDaysIso(ev.date, 21 - offset);
+      const eggCheck = addDaysIso(ev.date, 29 - offset);
+      const dEmerge = -daysBetween(emerge);
+      const dEgg = -daysBetween(eggCheck);
+      if (dEmerge >= 0 && dEmerge <= 3) {
+        alerts.push({
+          level: dEmerge === 0 ? 'danger' : 'amber',
+          title: `👑 ${hName}: Ana Arı Çıkışı (${formatTr(emerge)})`,
+          text: dEmerge === 0 ? 'BUGÜN ana arı gözden çıkıyor! Kovanı açmayın.' : `${dEmerge} gün kaldı.`
+        });
+      }
+      if (dEgg >= 0 && dEgg <= 3) {
+        alerts.push({
+          level: dEgg === 0 ? 'danger' : 'amber',
+          title: `🥚 ${hName}: Yumurta Kontrolü (${formatTr(eggCheck)})`,
+          text: `Çiftleşme uçuşu: ${formatTr(mateStart)} sonrası. ${dEgg === 0 ? 'BUGÜN kontrol günü!' : dEgg + ' gün sonra yumurta kontrolü.'}`
+        });
+      }
+    });
+
+    // Takvimdeki Kullanıcı Hatırlatıcıları (Günü geçince otomatik silinir; 2 gün önceden ve tam gününde uyarır)
+    if (Array.isArray(d.calendarEvents)) {
+      const beforeCalLen = d.calendarEvents.length;
+      d.calendarEvents = d.calendarEvents.filter((ev) => !(ev && ev.type === 'reminder' && ev.date && ev.date < today));
+      if (d.calendarEvents.length !== beforeCalLen) saveLocal();
+    }
+    (d.calendarEvents || []).forEach((ev) => {
+      if (ev.type !== 'reminder' || ev.notify === false || !ev.date || ev.autoKey) return;
+      const diff = -daysBetween(ev.date);
+      if (diff >= 0 && diff <= 2) {
+        alerts.push({
+          level: diff === 0 ? 'danger' : 'amber',
+          title: `📅 Takvim (${formatTr(ev.date)}): ${ev.title}`,
+          text: ev.text || (diff === 0 ? 'BUGÜN takvim hatırlatıcısı günü!' : diff === 1 ? 'YARIN (1 gün kaldı) hatırlatma günü.' : '2 gün sonra hatırlatma günü.')
+        });
+      }
+    });
+
+    // 2. Varroa tekrar dozu ve kalıntı arınma süresi
+    (d.varroaLogs || []).forEach((v) => {
+      const hive = hives.find((h) => h.id === v.hiveId);
+      const hName = hive ? hive.name : 'Tüm Arılık';
+      if (v.repeatDays > 0) {
+        const nextDose = addDaysIso(v.date, v.repeatDays);
+        const diff = -daysBetween(nextDose);
+        if (diff >= 0 && diff <= 2) {
+          alerts.push({
+            level: diff === 0 ? 'danger' : 'amber',
+            title: `🪲 ${hName}: Varroa Tekrar Dozu (${formatTr(nextDose)})`,
+            text: `${v.method} için tekrar uygulama zamanı ${diff === 0 ? 'BUGÜN!' : diff + ' gün kaldı.'}`
+          });
+        }
+      }
+      if (v.withdrawalDays > 0) {
+        const clearDate = addDaysIso(v.date, v.withdrawalDays);
+        if (today < clearDate) {
+          alerts.push({
+            level: 'danger',
+            title: `⛔ ${hName}: İlaç Kalıntı Süresi Sürüyor`,
+            text: `${v.method} arınma tarihi: ${formatTr(clearDate)}. Bu tarihten önce bal hasadı yapmayın!`
+          });
+        }
+      }
+    });
+
+    // 3. Besleme takvimi
+    (d.feedings || []).forEach((f) => {
+      if (f.nextDays > 0) {
+        const nextDate = addDaysIso(f.date, f.nextDays);
+        const diff = -daysBetween(nextDate);
+        if (diff >= 0 && diff <= 2) {
+          const hive = hives.find((h) => h.id === f.hiveId);
+          alerts.push({
+            level: diff === 0 ? 'danger' : 'amber',
+            title: `🍯 ${hive ? hive.name : 'Genel'}: Sonraki Besleme (${formatTr(nextDate)})`,
+            text: `${f.type} (${f.amount}) tekrarı ${diff === 0 ? 'BUGÜN!' : diff + ' gün kaldı.'}`
+          });
+        }
+      }
+    });
+
+    // 4. Depo stok uyarıları
+    const inv = d.inventory || {};
+    const thr = d.inventoryThresholds || {};
+    const labels = {
+      emptyBoxes: 'Boş Kovan',
+      drawnCombs: 'Kabarmış Petek',
+      foundationSheets: 'Temel Petek',
+      emptyFrames: 'Boş Çıta',
+      fondantKg: 'Arı Keki (kg)',
+      syrupLiters: 'Şurup (L)',
+      medicationsCount: 'Varroa İlacı',
+      jarsCount: 'Bal Kavanozu'
+    };
+    Object.keys(labels).forEach((k) => {
+      if (thr[k] != null && Number(inv[k] || 0) <= Number(thr[k])) {
+        alerts.push({
+          level: 'amber',
+          title: `📦 Depo Stok Azaldı: ${labels[k]}`,
+          text: `Mevcut: ${Number(inv[k] || 0)} (Eşik: ${thr[k]}). Malzeme temin edin.`
+        });
+      }
+    });
+
+    // 5. Kovan kontrol aralığı ve bayraklar
+    const interval = Number((d.settings && d.settings.inspectionIntervalDays) || 10);
+    hives.filter((h) => h.status === 'Aktif').forEach((h) => {
+      const ds = daysBetween(h.lastInspection);
+      if (ds >= interval) {
+        alerts.push({
+          level: 'amber',
+          title: `🪵 ${h.name}: Muayene Zamanı (${ds} gün)`,
+          text: `Son muayeneden ${ds} gün geçti.`
+        });
+      }
+      if (h.healthFlag === 'red' || h.healthFlag === 'orange') {
+        alerts.push({
+          level: 'danger',
+          title: `${h.healthFlag === 'red' ? '🚩 Kırmızı' : '🟧 Turuncu'} Bayrak: ${h.name}`,
+          text: h.healthFlagReason || 'Tedavi / gözetim altında. Başka kovana çıta aktarmayın!'
+        });
+      }
+    });
+
+    // 6. Silivri Bölgesi Gerçek Flora & Arıcılık Kritik Tarihleri
+    const curYr = new Date().getFullYear();
+    const milestones = [
+      { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı', text: 'Silivri kış çıkışında ılıman günlerde yavru gelişimi için polenli kek verilebilir.' },
+      { md: '03-01', title: '🌸 Silivri Erken İlkbahar (Erik, Badem, Hardal, Karahindiba) & 1:1 Teşvik', text: 'Polen akışı başlar; hava 12–14°C üstünde akşamüstü 1:1 teşvik başlanır.' },
+      { md: '04-12', title: '⛔ Silivri Kanola (Kolza) Açılışı — Şurubu Kes!', text: 'Nisan ortası–Mayıs ortası kanola nektarı başlar; şurup kesilir, kat ve oğul kontrolü yapılır.' },
+      { md: '05-05', title: '⛔ Silivri Yalancı Akasya & Oğul Zirvesi — Şurup Yasak', text: 'Mayıs boyunca akasya ve kır çiçekleri açar; şurup verilmez, haftalık yüksük kontrolü yapılır.' },
+      { md: '06-01', title: '⛔ Silivri Kuzeyi Ihlamur & Kestane Akımı', text: 'Haziran boyunca ıhlamur ve kestane nektarı akar; şurup ve kek verilmez.' },
+      { md: '06-25', title: '⛔ Silivri Ayçiçeği Ana Bal Akımı — Besleme Yasak', text: 'Haziran sonu–Temmuz sonu Silivri ayçiçeği ana bal akımıdır; besleme yapılmaz, zirai ilaçlamalara dikkat edilir.' },
+      { md: '08-15', title: '🍯 Ayçiçeği Hasat Sonrası Kış Arısı Teşviki & Varroa', text: 'Sağım bittiyse kış arısı için hafif 1:1 teşvik ve Varroa mücadelesi yapılır.' },
+      { md: '09-01', title: '🌸 Silivri Püren / Funda Dönemi & 2:1 Kışlık Stok', text: 'Eylül–Kasım püren merasında besleme yapılmaz; püren yoksa 2:1 kışlık stok şurubu başlar.' },
+      { md: '10-25', title: '⛔ Sıvı Şurubu Kes!', text: 'Hava soğumadan sıvı şurup kesilir, gerekirse katı kış kekine geçilir.' },
+      { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Kontrol', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
+    ];
+    milestones.forEach((ms) => {
+      const targetIso = `${curYr}-${ms.md}`;
+      const diff = -daysBetween(targetIso);
+      if (diff >= 0 && diff <= 2) {
+        alerts.push({
+          level: diff === 0 ? 'danger' : 'amber',
+          title: `${ms.title} (${formatTr(targetIso)})`,
+          text: `${ms.text}${diff === 0 ? ' (BUGÜN!)' : ` (${diff} gün kaldı)`}`
+        });
+      }
+    });
+
+    // 7. Hava Durumu Entegreli 1–2 Gün Önceden Uyarılar
+    const wdList = mState.weatherDaily || [];
+    for (let i = 1; i <= Math.min(2, wdList.length - 1); i++) {
+      const wd = wdList[i];
+      if (!wd) continue;
+      const dayLbl = i === 1 ? 'Yarın' : '2 Gün Sonra';
+      if (Number(wd.tempMin) <= 3) {
+        alerts.push({
+          level: 'danger',
+          title: `❄️ ${dayLbl} Soğuk / Don Riski (${wd.tempMin}°C)`,
+          text: 'Kovanları açmayın, uçuş deliklerini daraltın, sıvı şurup vermeyin!'
+        });
+      }
+      if (Number(wd.precipMm || 0) >= 5 || Number(wd.windMaxKmh || 0) >= 35) {
+        alerts.push({
+          level: 'amber',
+          title: `🌧️ ${dayLbl} Yağış / Rüzgar (${wd.precipMm || 0} mm · ${wd.windMaxKmh || 0} km/s)`,
+          text: 'Kovan kapaklarını kontrol edin, yağış öncesi bakım işlerini tamamlayın.'
+        });
+      }
+      if (Number(wd.tempMax || 0) >= 34) {
+        alerts.push({
+          level: 'amber',
+          title: `☀️ ${dayLbl} Aşırı Sıcak (${wd.tempMax}°C)`,
+          text: 'Arılıkta gölgede su bulundurun, havalandırmayı açın.'
+        });
+      }
+    }
+
+    const seenMap = (() => {
+      try { return JSON.parse(localStorage.getItem('aricilik_mob_alert_seen') || '{}'); } catch (_e) { return {}; }
+    })();
+    let seenChanged = false;
+    const filtered7d = alerts.filter((a) => {
+      if (!seenMap[a.title]) {
+        seenMap[a.title] = today;
+        seenChanged = true;
+      }
+      return daysBetween(seenMap[a.title]) < 7;
+    });
+    if (seenChanged) {
+      try { localStorage.setItem('aricilik_mob_alert_seen', JSON.stringify(seenMap)); } catch (_e) {}
+    }
+    return filtered7d;
+  }
+
+  function updateHeaderBadges() {
+    const netEl = document.getElementById('mNetBadge');
+    const qEl = document.getElementById('mQueueBadge');
+    const nameEl = document.getElementById('mApiaryName');
+    const dotEl = document.getElementById('mAlertDot');
+
+    if (nameEl && mState.data && mState.data.settings) {
+      nameEl.textContent = mState.data.settings.apiaryName || 'Arıcılık Asistanım';
+    }
+    if (netEl) {
+      netEl.textContent = navigator.onLine ? 'Çevrimiçi' : 'Çevrimdışı';
+      netEl.className = `m-pill ${navigator.onLine ? 'ok' : 'off'}`;
+    }
+    if (qEl) {
+      qEl.style.display = mState.queue.length > 0 ? 'inline-block' : 'none';
+      qEl.textContent = `${mState.queue.length} Bekleyen`;
+    }
+    const dismissed = getDismissedAlertSet();
+    const unreadCount = computeReminders().filter((a) => !dismissed.has(a.title)).length;
+    if (dotEl) {
+      dotEl.style.display = unreadCount > 0 ? 'inline-block' : 'none';
+      dotEl.textContent = String(unreadCount);
+    }
+    try {
+      if ('setAppBadge' in navigator) {
+        if (unreadCount > 0) navigator.setAppBadge(unreadCount).catch(() => {});
+        else if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {});
+      }
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then((reg) => {
+          if (reg && reg.getNotifications && unreadCount === 0) {
+            reg.getNotifications({ tag: 'aricilik-uyari' }).then((list) => list.forEach((n) => n.close()));
+          }
+          if (reg && reg.active) {
+            reg.active.postMessage({ type: 'SET_BADGE', count: unreadCount });
+          }
+        }).catch(() => {});
+      }
+    } catch (_bErr) {}
+    const instBtn = document.getElementById('btnTopInstall');
+    if (instBtn) {
+      instBtn.style.display = isStandaloneApp() ? 'none' : 'inline-flex';
+    }
+  }
+
+  function openModal(title, html) {
+    document.getElementById('mModalTitle').textContent = title;
+    document.getElementById('mModalBody').innerHTML = html;
+    document.getElementById('mModalBackdrop').classList.add('open');
+  }
+
+  function closeModal() {
+    document.getElementById('mModalBackdrop').classList.remove('open');
+  }
+
+  function getHiveUrl(hiveId) {
+    const base = (mState.serverUrl || window.location.origin).replace(/\/+$/, '');
+    const token = mState.data && mState.data.settings && mState.data.settings.qrToken;
+    return token
+      ? `${base}/?hive=${encodeURIComponent(hiveId)}&t=${encodeURIComponent(token)}`
+      : `${base}/?hive=${encodeURIComponent(hiveId)}`;
+  }
+
+  function renderHiveDetail(hive) {
+    const q = getQueenColor(hive.queenYear);
+    const insps = (mState.data.inspections || []).filter((i) => i.hiveId === hive.id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const voices = (mState.data.voiceNotes || []).filter((v) => v.hiveId === hive.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const varroas = (mState.data.varroaLogs || []).filter((v) => v.hiveId === hive.id || v.hiveId === 'all');
+
+    const MOB_FRAME_TAGS = { yavrulu: 'YAV', yavrulu_polenli: 'Y/P', balli: 'BAL', polenli: 'POL', balli_polenli: 'B/P', ham: 'TEM', bos: 'BOŞ' };
+    const renderBar = (arr, boxKey) => {
+      if (!Array.isArray(arr)) return '';
+      return `
+        <div style="display:flex; gap:4px; flex-wrap:wrap; margin:4px 0; font-size:10px;">
+          <span class="m-badge" style="background:#eab308; color:#422006;">YAV=Yavrulu</span>
+          <span class="m-badge" style="background:#fb923c; color:#431407;">Y/P=Yavrulu/Pol</span>
+          <span class="m-badge" style="background:#d97706; color:#fff;">BAL=Ballı</span>
+          <span class="m-badge" style="background:#ea580c; color:#fff;">POL=Polenli</span>
+          <span class="m-badge" style="background:#9333ea; color:#fff;">B/P=Ballı/Pol</span>
+          <span class="m-badge" style="background:#16a34a; color:#fff;">TEM=Temel</span>
+          <span class="m-badge">BOŞ=Boş</span>
+        </div>
+        <div class="m-frames">${arr.map((t, i) => {
+          const fk = `${hive.id}:${boxKey}:${i}`;
+          const isLifted = mState.liftedMobFrame === fk;
+          return `<div class="m-frame ${esc(t)} ${isLifted ? 'lifted' : ''}" data-mob-frame="${esc(fk)}"><span>${i + 1}</span><small class="m-frame-tag">${MOB_FRAME_TAGS[t] || 'BOŞ'}</small><button type="button" class="m-frame-unlift" data-mob-unlift="1" title="Çıtayı İndir">⬇️</button></div>`;
+        }).join('')}</div>
+      `;
+    };
+
+    return `
+      <div style="margin-bottom:10px;">
+        <button type="button" class="m-btn m-btn-sm" id="btnBackHives">← Tüm Kovanlar</button>
+      </div>
+      <div class="m-card">
+        <div class="m-card-head">
+          <div>
+            <h2>${esc(hive.name)}</h2>
+            ${hive.title ? `<div class="m-sub" style="font-weight:700; color:#9a3412;">${esc(hive.title)}</div>` : ''}
+            <div class="m-sub">${esc(hive.race)} · ${hive.stories} Katlı · Son: ${formatTr(hive.lastInspection)}</div>
+          </div>
+          <span class="m-badge ${hive.healthFlag === 'red' ? 'red' : hive.healthFlag === 'orange' ? 'amber' : 'green'}">
+            ${hive.healthFlag === 'red' ? '🚩 Tedavi' : hive.healthFlag === 'orange' ? '🟧 Risk' : '✓ Sağlıklı'}
+          </span>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; font-size:13px;">
+          <span class="m-badge"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${q.hex};border:1px solid #333;"></span>Ana: ${esc(hive.queenYear)} (${q.name})</span>
+          <span class="m-badge">Yavrulu: ${Number(hive.broodCount || 0)} (Kapalı: ${Number(hive.sealedBroodFrames || 0)} / Açık: ${Number(hive.openBroodFrames || 0)})</span>
+          <span class="m-badge">Bal/Polen: ${Number(hive.honeyPollenCount || 0)}</span>
+        </div>
+
+        <div style="font-size:12px; font-weight:700; color:var(--muted);">1. Kat (Kuluçkalık) — Çıtaya dokunup türünü değiştirin</div>
+        ${renderBar(hive.broodBoxLayout, 'brood')}
+        ${Number(hive.stories) >= 2 ? `<div style="font-size:12px; font-weight:700; color:var(--muted);">2. Kat (Ballık) — Çıtaya dokunup türünü değiştirin</div>${renderBar(hive.superLayout, 'super')}` : ''}
+
+        <p style="font-size:13px; color:var(--muted); margin:8px 0;">${esc(hive.notes || 'Not yok.')}</p>
+
+        <div class="m-actions-row">
+          <button type="button" class="m-btn m-btn-primary" id="btnMobInspect">+ Muayene</button>
+          <button type="button" class="m-btn" id="btnMobVoiceNote">🎙️ Sesli Not</button>
+          <button type="button" class="m-btn" id="btnMobShowQr">📷 QR Kodu</button>
+          <button type="button" class="m-btn" id="btnMobFlag">🚩 Bayrak</button>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>🎙️ Sesli Notlar (${voices.length})</h3>
+        ${voices.length === 0 ? '<p class="m-sub">Bu kovana ait sesli not yok.</p>' : voices.map((v) => `
+          <div style="padding:8px 0; border-bottom:1px solid var(--border);">
+            <div style="font-size:12px; color:var(--muted);">${formatTr(v.createdAt)} · ${new Date(v.createdAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</div>
+            ${v.transcript ? `<div style="font-size:13.5px; margin:4px 0;">"${esc(v.transcript)}"</div>` : ''}
+            ${v.audioDataUrl ? `<audio controls src="${esc(v.audioDataUrl)}" style="width:100%; height:36px; margin-top:4px;"></audio>` : ''}
+          </div>
+        `).join('')}
+      </div>
+
+      ${(() => {
+        const photoInsps = insps.filter((i) => i.photoDataUrl);
+        if (photoInsps.length < 2) return '';
+        const latest = photoInsps[0];
+        const prev = photoInsps[1];
+        return `
+          <div class="m-card">
+            <h3>📸 Öncesi / Sonrası Fotoğraf Kıyaslama</h3>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+              <div>
+                <div class="m-sub" style="margin-bottom:4px;">Önceki (${formatTr(prev.date)})</div>
+                <img src="${esc(prev.photoDataUrl)}" style="width:100%; height:110px; object-fit:cover; border-radius:8px; border:1px solid var(--border);" />
+              </div>
+              <div>
+                <div class="m-sub" style="margin-bottom:4px;">Son (${formatTr(latest.date)})</div>
+                <img src="${esc(latest.photoDataUrl)}" style="width:100%; height:110px; object-fit:cover; border-radius:8px; border:1px solid var(--border);" />
+              </div>
+            </div>
+          </div>
+        `;
+      })()}
+
+      <div class="m-card">
+        <h3>📋 Muayene & Varroa Geçmişi</h3>
+        ${insps.length === 0 && varroas.length === 0 ? '<p class="m-sub">Henüz kayıt yok.</p>' : `
+          ${insps.slice(0, 6).map((i) => `
+            <div class="m-alert ${i.swarmCells ? 'danger' : ''}">
+              <h4>${formatTr(i.date)} · ${i.queenSeen ? 'Ana ✓' : 'Ana ?'} · ${i.freshEggs ? 'Yumurta ✓' : 'Yumurta Yok'}</h4>
+              <p>${esc(i.actionTaken)} ${i.notes ? '— ' + esc(i.notes) : ''}</p>
+              ${i.photoDataUrl ? `<img src="${esc(i.photoDataUrl)}" style="max-width:100%; max-height:140px; border-radius:8px; margin-top:6px; object-fit:cover;" />` : ''}
+            </div>
+          `).join('')}
+          ${varroas.slice(0, 4).map((v) => `
+            <div class="m-alert">
+              <h4>🪲 ${formatTr(v.date)} · ${esc(v.method)}</h4>
+              <p>${esc(v.notes || 'Uygulandı')}</p>
+            </div>
+          `).join('')}
+        `}
+      </div>
+    `;
+  }
+
+  function renderHivesTab() {
+    const hives = (mState.data && mState.data.hives) || [];
+    if (mState.selectedHiveId) {
+      const found = hives.find((h) => h.id === mState.selectedHiveId);
+      if (found) return renderHiveDetail(found);
+    }
+
+    return `
+      ${!isStandaloneApp() && !mState.installDismissed ? `
+        <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
+          <div class="m-card-head" style="margin-bottom:6px;">
+            <div>
+              <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
+              <div class="m-sub">Ana ekrana ekleyerek arılıkta internetsiz tam ekran kullanın</div>
+            </div>
+            <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
+          </div>
+          <div class="m-actions-row">
+            <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
+          </div>
+          <div style="margin-top:6px;">
+            <a href="/offline.html" download="aricilik-cevrimdisi.html" class="m-btn m-btn-sm m-btn-block" style="text-decoration:none; text-align:center;">📥 Bilgisayar Kapalıyken Aç (iPhone Çevrimdışı Dosyası)</a>
+          </div>
+        </div>
+      ` : ''}
+      <div class="m-card">
+        <div class="m-card-head">
+          <div>
+            <h3>🪵 Kovanlarım (${hives.length})</h3>
+            <div class="m-sub">QR okutarak veya karta dokunarak kovanı açın</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="m-btn m-btn-sm" id="btnMobBulkAction">⚡ Toplu İşlem</button>
+            <button type="button" class="m-btn m-btn-sm" id="btnMobLocationQuick">📍 Konum</button>
+            <button type="button" class="m-btn m-btn-sm" id="btnMobAnalyzeQuick">🩺 Foto Analiz</button>
+            <button type="button" class="m-btn m-btn-sm m-btn-primary" id="btnMobScanQuick">📷 QR Okut</button>
+          </div>
+        </div>
+      </div>
+      ${hives.length === 0 ? '<div class="m-card"><p>Henüz kovan verisi yok. Senkron sekmesinden masaüstünden verileri çekin.</p></div>' : hives.map((h) => {
+        const q = getQueenColor(h.queenYear);
+        const total = Number(h.broodBoxFrames || 0) + Number(h.superFrames || 0) + Number(h.super2Frames || 0) + Number(h.super3Frames || 0);
+        return `
+          <div class="m-card" data-open-hive="${esc(h.id)}" style="cursor:pointer;">
+            <div class="m-card-head">
+              <div>
+                <h3>${esc(h.name)}</h3>
+                ${h.title ? `<div class="m-sub" style="font-weight:700; color:#9a3412;">${esc(h.title)}</div>` : ''}
+                <div class="m-sub">${h.stories} Katlı · ${total} Çıta · ${esc(h.race)}</div>
+              </div>
+              <span class="m-badge ${h.healthFlag === 'red' ? 'red' : h.healthFlag === 'orange' ? 'amber' : 'green'}">
+                ${h.healthFlag === 'red' ? '🚩 Tedavi' : h.healthFlag === 'orange' ? '🟧 Risk' : '✓ İyi'}
+              </span>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:12.5px; color:var(--muted);">
+              <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${q.hex};border:1px solid #444;margin-right:4px;"></span>Ana: ${h.queenYear} (${q.name})</span>
+              <span>Son: ${formatTr(h.lastInspection)} →</span>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+  }
+
+  const MOB_MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+
+  function getMobCalendarMarkers(year, monthIdx) {
+    const d = mState.data || {};
+    const map = {};
+    const add = (iso, mk) => {
+      if (!iso) return;
+      if (!map[iso]) map[iso] = [];
+      map[iso].push(mk);
+    };
+    const toIso = (y, m, day) => `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+
+    if (monthIdx === 0) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Ocak: Katı Kış Keki Kontrolü (Sıvı Şurup Verilmez)', detail: 'Kış salkımında sadece stoğu azalan kovana katı kek konur.' });
+      add(toIso(year, monthIdx, 15), { kind: 'feed', icon: '🍰', title: 'Ocak Ortası Acil Kek Kontrolü', detail: 'Hafif kovanlara katı kek takviyesi.' });
+    } else if (monthIdx === 1) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Şubat: Kış Keki Devam (Sıvı Şurup Yasak)', detail: 'Yavru başlangıcıyla stok tüketimi artar.' });
+      add(toIso(year, monthIdx, 15), { kind: 'feed', icon: '🌾', title: 'Polenli Kek Başlangıcı', detail: 'Ilıman günlerde yavru teşviki için polenli kek.' });
+      add(toIso(year, monthIdx, 28), { kind: 'stop', icon: '🍰', title: 'Kış Keki Dönemi Sonu', detail: 'Mart başında 1:1 şuruba geçiş hazırlığı.' });
+    } else if (monthIdx === 2) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'İlkbahar 1:1 Teşvik Şurubu Başlangıcı', detail: 'Hava 12°C üzerindeyse 1:1 şurup verilebilir.' });
+      add(toIso(year, monthIdx, 10), { kind: 'feed', icon: '🌾', title: 'Polenli Kek Desteği', detail: 'Polen azsa protein desteği.' });
+      for (let day = 5; day <= daysInMonth; day += 7) {
+        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '1:1 Şurup Besleme Günü', detail: 'Haftalık ilkbahar teşvik beslemesi.' });
+      }
+    } else if (monthIdx === 3) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'Nisan: 1:1 Teşvik Şurubu Devam', detail: 'Haftalık 1:1 şurup ile gelişim desteği.' });
+      for (let day = 5; day <= daysInMonth; day += 7) {
+        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '1:1 Şurup Besleme Günü', detail: 'Haftalık ilkbahar teşvik beslemesi.' });
+      }
+    } else if (monthIdx === 4) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'Son 1:1 Teşvik Şurubu', detail: 'Bal akımı öncesi son hafif teşvik.' });
+      add(toIso(year, monthIdx, 15), { kind: 'stop', icon: '⛔', title: '1:1 Şurubu Kes (Bitiş Tarihi)', detail: 'Ana bal akımından 15-20 gün önce şurup kesilmelidir.' });
+    } else if (monthIdx === 5 || monthIdx === 6) {
+      add(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', title: 'Bal Akımı — Şurup Verilmez', detail: 'Hasat kalitesi için besleme kesilmiştir.' });
+    } else if (monthIdx === 7) {
+      add(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', title: 'Hasat Dönemi (Besleme Yok)', detail: 'Sağım bitene kadar şurup verilmez.' });
+      add(toIso(year, monthIdx, 18), { kind: 'feed', icon: '🍯', title: 'Hasat Sonu 1:1 Teşvik Başlangıcı', detail: 'Sağım bittiyse kış arısı için hafif 1:1 şurup.' });
+    } else if (monthIdx === 8) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'Sonbahar 2:1 Stok Beslemesi Başlangıcı', detail: 'Kış stoğu için koyu 2:1 şurup dönemi.' });
+      for (let day = 4; day <= daysInMonth; day += 6) {
+        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '2:1 Stok Besleme Günü', detail: 'Kış stoğu tamamlama günü.' });
+      }
+    } else if (monthIdx === 9) {
+      for (let day = 4; day <= 22; day += 6) {
+        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '2:1 Son Stok Beslemesi', detail: 'Kış stoğu tamamlama son günleri.' });
+      }
+      add(toIso(year, monthIdx, 25), { kind: 'stop', icon: '⛔', title: 'Sıvı Şurubu Kes (Bitiş Tarihi)', detail: 'Soğuklarda sadece acil durumda katı arı keki verilir.' });
+    } else if (monthIdx === 10 || monthIdx === 11) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Sadece Katı Kış Keki (Sıvı Şurup Yasak)', detail: 'Kışın sıvı şurup verilmez; gerekirse katı kek konur.' });
+    }
+    if (monthIdx >= 3 && monthIdx <= 5) {
+      add(toIso(year, monthIdx, 10), { kind: 'queen', icon: '👑', title: 'Doğal Ana Arı & Oğul Dönemi', detail: 'Ana memesi, bölme ve çiftleşme uçuşu dönemi.' });
+    }
+    if (monthIdx >= 1 && monthIdx <= 8) {
+      add(toIso(year, monthIdx, 2), { kind: 'brood', icon: '🥚', title: 'Aktif Yavrulama Dönemi', detail: 'Kuluçka gelişimi ve polen stoğu takip edilir.' });
+    }
+
+    (d.feedings || []).forEach((f) => {
+      if (!f.date) return;
+      add(f.date, { kind: 'feed', icon: '🍯', title: `Besleme (${f.type || ''})`, detail: f.amount || '' });
+      add(addDaysIso(f.date, 7), { kind: 'feed', icon: '🔔', title: 'Sonraki Besleme Günü', detail: `${formatTr(f.date)} sonrası +7. gün` });
+    });
+    (d.queenEvents || []).forEach((qe) => {
+      if (!qe.date) return;
+      add(qe.date, { kind: 'queen', icon: '👑', title: `Ana Arı Olayı (${qe.eventType})`, detail: qe.note || '' });
+      if (qe.eventType === 'queen_cell') {
+        add(addDaysIso(qe.date, 6), { kind: 'queen', icon: '👑', title: 'Ana Arı Çıkış Dönemi', detail: 'Genç ana çıkışı beklenir.' });
+        add(addDaysIso(qe.date, 18), { kind: 'queen', icon: '👑', title: 'Yumurtlama Kontrolü', detail: 'Çiftleşme sonrası yumurta kontrolü.' });
+      } else if (qe.eventType === 'split') {
+        add(addDaysIso(qe.date, 11), { kind: 'queen', icon: '👑', title: 'Bölme Ana Arı Çıkışı', detail: 'Bölme kontrol günü.' });
+      }
+    });
+    (d.varroaLogs || []).forEach((v) => {
+      if (!v.date) return;
+      add(v.date, { kind: 'stop', icon: '🩺', title: `Varroa (${v.method})`, detail: v.notes || '' });
+      if (v.nextDoseDate) add(v.nextDoseDate, { kind: 'stop', icon: '🔔', title: `Varroa Tekrar Dozu`, detail: v.method });
+    });
+    (d.calendarEvents || []).forEach((ev) => {
+      if (!ev.date) return;
+      add(ev.date, {
+        kind: ev.type === 'reminder' ? 'reminder' : 'note',
+        icon: ev.type === 'reminder' ? '🔔' : '📝',
+        title: `${ev.type === 'reminder' ? 'Hatırlatıcı' : 'Not'}: ${ev.title}`,
+        detail: ev.text || '',
+        eventId: ev.id
+      });
+    });
+    return map;
+  }
+
+  function renderCalendarTab() {
+    const year = mState.calYear;
+    const month = mState.calMonth;
+    const markers = getMobCalendarMarkers(year, month);
+    const firstDay = new Date(year, month, 1).getDay();
+    const offset = (firstDay + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const today = todayIso();
+
+    const cells = [];
+    for (let i = 0; i < offset; i++) cells.push('<div class="m-cal-day empty"></div>');
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const list = markers[iso] || [];
+      const hasRem = list.some((x) => x.kind === 'reminder');
+      cells.push(`
+        <div class="m-cal-day ${iso === today ? 'today' : ''} ${hasRem ? 'has-rem' : ''}" data-mcal-day="${iso}">
+          <span class="m-cal-num">${day}</span>
+          <span class="m-cal-icons">${list.slice(0, 3).map((x) => x.icon).join('')}</span>
+        </div>
+      `);
+    }
+
+    const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+    const evs = ((mState.data && mState.data.calendarEvents) || []).filter((e) => (e.date || '').startsWith(prefix)).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+    const mobFeedGuide = {
+      0: '🍰 Ocak: Sıvı şurup verilmez; yalnızca stoğu azalan kovana katı kek.',
+      1: '🍰🌾 Şubat: Kış keki devam, 15 Şubat sonrası polenli kek başlar, 28 Şubat biter.',
+      2: '🍯 Mart: 1 Mart’ta 1:1 teşvik şurubu başlar + polenli kek.',
+      3: '⛔ Nisan (Silivri/Marmara): 1–10 Nisan son hafif teşvik; 12–15 Nisan’da KANOLA açtığı için şurup KESİLİR!',
+      4: '⛔ Mayıs: Kanola sonu & Akasya akımı — Şurup beslemesi YAPILMAZ.',
+      5: '⛔ Haziran: Ihlamur & Ayçiçeği başlangıcı — Şurup/kek beslemesi yapılmaz.',
+      6: '⛔ Temmuz: Silivri Ayçiçeği Ana Bal Akımı — Şurup beslemesi yapılmaz, Temmuz sonu sağım.',
+      7: '🍯 Ağustos: Hasat sonrası 18 Ağustos’ta hafif 1:1 teşvik başlayabilir.',
+      8: '🍯 Eylül: 1 Eylül’de 2:1 kışlık stok şurubu BAŞLAR.',
+      9: '⛔ Ekim: 22 Ekim’e kadar 2:1 şurup; 25 Ekim’de sıvı şurup KESİLİR!',
+      10: '🍰 Kasım: Sıvı şurup kapalı; sadece acil durumda katı kek.',
+      11: '🍰❄️ Aralık: Kış salkımı; yalnızca acil katı kek.'
+    };
+
+    return `
+      <div class="m-card">
+        <div class="m-card-head">
+          <div>
+            <h3>📅 ${mState.calYearView ? `${year} Yıllık Takvim` : `${MOB_MONTHS[month]} ${year}`}</h3>
+            <div class="m-sub">Ay/yıl seçin veya güne dokunup not/hatırlatıcı ekleyin</div>
+          </div>
+          <div style="display:flex; gap:4px; flex-wrap:wrap;">
+            <button type="button" class="m-btn m-btn-sm ${mState.calYearView ? 'm-btn-primary' : ''}" id="btnMobCalYearToggle">${mState.calYearView ? '📆 Aylık' : '🗓️ 12 Ay'}</button>
+            <button type="button" class="m-btn m-btn-sm" id="btnMobCalPrev">◀</button>
+            <button type="button" class="m-btn m-btn-sm" id="btnMobCalNext">▶</button>
+          </div>
+        </div>
+        ${mState.calYearView ? `
+          <div style="display:flex; justify-content:center; align-items:center; gap:12px; margin:8px 0;">
+            <button type="button" class="m-btn m-btn-sm" id="btnMobCalPrevYear">« ${year - 1}</button>
+            <strong style="font-size:22px; color:#1e3a8a;">${year}</strong>
+            <button type="button" class="m-btn m-btn-sm" id="btnMobCalNextYear">${year + 1} »</button>
+          </div>
+          <div class="m-yr-grid">
+            ${MOB_MONTHS.map((mn, mIdx) => {
+              const mMarkers = getMobCalendarMarkers(year, mIdx);
+              const fDay = new Date(year, mIdx, 1).getDay();
+              const off = (fDay + 6) % 7;
+              const dCnt = new Date(year, mIdx + 1, 0).getDate();
+              const mCols = ['#eab308', '#f97316', '#3b82f6', '#10b981', '#14b8a6', '#2563eb', '#f59e0b', '#ef4444', '#ea580c', '#d97706', '#059669', '#0284c7'];
+              const dCells = [];
+              for (let k = 0; k < off; k++) dCells.push('<div></div>');
+              for (let d = 1; d <= dCnt; d++) {
+                const iso = `${year}-${String(mIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                const lst = mMarkers[iso] || [];
+                const ico = lst.length ? lst[0].icon : '';
+                dCells.push(`<div class="m-yr-d ${iso === today ? 'today' : ''} ${lst.length ? 'mark' : ''}" data-mcal-day="${iso}"><span>${d}</span>${ico ? `<small>${ico}</small>` : ''}</div>`);
+              }
+              return `<div class="m-yr-box" style="border-color:${mCols[mIdx % 12]};"><div class="m-yr-title" style="color:${mCols[mIdx % 12]};" data-mcal-month="${mIdx}">${esc(mn.toUpperCase())}</div><div class="m-yr-wk"><span>P</span><span>S</span><span>Ç</span><span>P</span><span>C</span><span>C</span><span style="color:#dc2626">P</span></div><div class="m-yr-days">${dCells.join('')}</div></div>`;
+            }).join('')}
+          </div>
+        ` : `
+        <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:4px; margin:8px 0;">
+          ${MOB_MONTHS.map((mn, idx) => `<button type="button" class="m-btn m-btn-sm ${idx === month ? 'm-btn-primary' : ''}" style="padding:4px 2px; font-size:11px; min-height:28px;" data-mcal-month="${idx}">${esc(mn.slice(0, 3))}</button>`).join('')}
+        </div>
+        <div class="m-alert" style="margin:6px 0 8px; padding:7px 10px;">
+          <p style="margin:0; font-size:12px;">${esc(mobFeedGuide[month] || '')}</p>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:11px; margin-bottom:6px;">
+          <span class="m-badge amber">🍯 Besleme</span>
+          <span class="m-badge red">⛔ Kesme/Varroa</span>
+          <span class="m-badge amber">👑 Ana Arı</span>
+          <span class="m-badge green">🥚 Yavrulama</span>
+          <span class="m-badge">🔔/📝 Not</span>
+        </div>
+        <div class="m-cal-grid">
+          ${['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((w) => `<div class="m-cal-wk">${w}</div>`).join('')}
+          ${cells.join('')}
+        </div>
+        `}
+      </div>
+
+      <div class="m-card">
+        <h3>📌 Bu Aydaki Notlar & Hatırlatıcılar (${evs.length})</h3>
+        ${evs.length === 0 ? '<p class="m-sub">Henüz bu aya ait kayıt yok. Yukarıdan bir güne dokunun.</p>' : evs.map((ev) => `
+          <div class="m-alert" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div>
+              <h4>${ev.type === 'reminder' ? '🔔' : '📝'} ${formatTr(ev.date)} — ${esc(ev.title)}</h4>
+              ${ev.text ? `<p>${esc(ev.text)}</p>` : ''}
+            </div>
+            <button type="button" class="m-btn m-btn-sm" data-mdel-calevent="${esc(ev.id)}">Sil</button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function openMobCalendarDayModal(isoDate) {
+    const p = isoDate.split('-').map(Number);
+    const list = getMobCalendarMarkers(p[0], (p[1] || 1) - 1)[isoDate] || [];
+    openModal(`📅 ${formatTr(isoDate)}`, `
+      <div style="margin-bottom:12px;">
+        <strong style="font-size:13px;">🐝 Günün Bilgileri & Uyarıları</strong>
+        ${list.length === 0 ? '<p class="m-sub" style="margin:6px 0;">Bu güne ait özel otomatik kayıt yok.</p>' : list.map((m) => `
+          <div class="m-alert ${m.kind === 'stop' ? 'danger' : ''}" style="margin-top:6px;">
+            <h4>${m.icon} ${esc(m.title)}</h4>
+            ${m.detail ? `<p>${esc(m.detail)}</p>` : ''}
+          </div>
+        `).join('')}
+      </div>
+      <form id="mobCalForm">
+        <div class="m-field">
+          <label>Eklenecek Tür</label>
+          <select name="type">
+            <option value="reminder">🔔 Hatırlatıcı (Bildirim Uyarılı)</option>
+            <option value="note">📝 Günlük Not</option>
+          </select>
+        </div>
+        <div class="m-field"><label>Başlık</label><input type="text" name="title" placeholder="Örn: Şurup ver / Ana kontrolü" required /></div>
+        <div class="m-field"><label>Açıklama</label><input type="text" name="text" placeholder="İsteğe bağlı detay..." /></div>
+        <button type="submit" class="m-btn m-btn-primary m-btn-block">💾 Takvime Kaydet</button>
+      </form>
+    `);
+    document.getElementById('mobCalForm').onsubmit = (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const item = {
+        id: `cal-${Date.now()}`,
+        date: isoDate,
+        type: String(fd.get('type') || 'reminder'),
+        title: String(fd.get('title') || '').trim(),
+        text: String(fd.get('text') || '').trim(),
+        notify: String(fd.get('type')) === 'reminder'
+      };
+      if (!item.title) return;
+      if (!Array.isArray(mState.data.calendarEvents)) mState.data.calendarEvents = [];
+      mState.data.calendarEvents.push(item);
+      saveLocal();
+      pushChange({ calendarEvents: mState.data.calendarEvents });
+      closeModal();
+      render();
+      showToast(item.type === 'reminder' ? 'Hatırlatıcı eklendi!' : 'Not kaydedildi!');
+    };
+  }
+
+  function renderAnalyzeTab() {
+    const hives = (mState.data && mState.data.hives) || [];
+    const symptoms = [
+      { id: 'varroa_mite', label: 'Arı üzerinde kırmızı-kahverengi parazit (Varroa)' },
+      { id: 'deformed_wing', label: 'Kanatsız veya kıvrık kanatlı arılar' },
+      { id: 'perforated_brood', label: 'Delikli, çökük veya koyu renkli kapalı yavru' },
+      { id: 'foul_smell', label: 'Çürük / keskin kötü koku' },
+      { id: 'chalk_mummy', label: 'Beyaz veya gri taşlaşmış larva (mumya)' },
+      { id: 'crawling_bees', label: 'Kovan önünde uçamayan / sürünen arılar' },
+      { id: 'dysentery', label: 'Çerçeve veya kovan önünde koyu ishal lekeleri' }
+    ];
+    return `
+      <div class="m-card">
+        <h3>🩺 Çıta / Kovan Fotoğrafı Yükle & Hastalık Analizi</h3>
+        <p class="m-sub">Fotoğraf çekin veya galeriden yükleyin, gördüğünüz belirtileri işaretleyin; sistem ön analiz yapıp kovana kaydetsin.</p>
+
+        <div class="m-field" style="margin-top:10px;">
+          <label>Kovan Seç</label>
+          <select id="mobAnalyzeHive">
+            ${hives.map((h) => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="m-field">
+          <label>📸 Fotoğraf Seç (Galeri veya Kamera)</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+            <button type="button" class="m-btn m-btn-primary" id="btnPickGalleryPhoto" style="flex:1;">🖼️ Galeriden / Dosyadan Seç</button>
+            <button type="button" class="m-btn" id="btnPickCameraPhoto" style="flex:1;">📷 Kamera ile Çek</button>
+          </div>
+          <input type="file" id="mobAnalyzePhoto" accept="image/*,.jpg,.jpeg,.png,.webp,.heic" style="display:none;" />
+          <input type="file" id="mobAnalyzeCamera" accept="image/*" capture="environment" style="display:none;" />
+        </div>
+        <div id="mobAnalyzePreviewWrap" style="display:none; margin-bottom:10px; text-align:center;">
+          <div style="position:relative; display:inline-block; max-width:100%;">
+            <img id="mobAnalyzePreviewImg" style="display:block; max-width:100%; max-height:260px; border-radius:10px; border:1px solid var(--border);" />
+            <div id="mobQueenBoxOverlay" style="display:none; position:absolute; border:3px solid #facc15; box-shadow:0 0 0 2px rgba(185,28,28,0.85); border-radius:6px; pointer-events:none;">
+              <span style="position:absolute; top:-22px; left:-2px; background:#b91c1c; color:#fff; font-size:11px; font-weight:800; padding:2px 6px; border-radius:6px; white-space:nowrap;">👑 Ana Arı</span>
+            </div>
+          </div>
+          <div id="mobAnalyzeColorNote" class="m-sub" style="margin-top:4px;"></div>
+        </div>
+
+        <div class="m-field">
+          <label>Fotoğrafta / Sahada Görülen Belirtiler (Varsa İşaretleyin)</label>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            ${symptoms.map((sym) => `
+              <label style="display:flex; align-items:center; gap:8px; font-weight:500; font-size:13px; background:#fff7ed; padding:7px 9px; border-radius:8px; border:1px solid var(--border);">
+                <input type="checkbox" class="mob-sym-chk" value="${esc(sym.id)}" />
+                <span>${esc(sym.label)}</span>
+              </label>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="m-actions-row">
+          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnRunMobAnalysis">🔍 Yapay Zeka ile Hastalık & Ana Arı Analizi</button>
+        </div>
+      </div>
+
+      <div id="mobAnalysisResultCard" style="display:none;"></div>
+    `;
+  }
+
+  function renderQrTab() {
+    const hives = (mState.data && mState.data.hives) || [];
+    const firstId = hives[0] ? hives[0].id : 'kovan-1';
+    const selId = mState.selectedHiveId || firstId;
+    const url = getHiveUrl(selId);
+    const qrSvg = window.APIARY_QR ? window.APIARY_QR.toSvg(url, { size: 190 }) : '';
+
+    return `
+      ${!isStandaloneApp() && !mState.installDismissed ? `
+        <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
+          <div class="m-card-head" style="margin-bottom:6px;">
+            <div>
+              <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
+              <div class="m-sub">Ana ekrana ekleyerek arılıkta internetsiz tam ekran kullanın</div>
+            </div>
+            <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
+          </div>
+          <div class="m-actions-row">
+            <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
+          </div>
+          <div style="margin-top:6px;">
+            <a href="/offline.html" download="aricilik-cevrimdisi.html" class="m-btn m-btn-sm m-btn-block" style="text-decoration:none; text-align:center;">📥 Bilgisayar Kapalıyken Aç (iPhone Çevrimdışı Dosyası)</a>
+          </div>
+        </div>
+      ` : ''}
+      <div class="m-card">
+        <h3>📷 QR Kod Okuyucu & NFC Kovan Açma</h3>
+        <p class="m-sub">Kovana yapıştırdığınız QR kodu kamerayla tarayın veya NFC etiketini telefona okutun; ilgili kovan kartı anında açılır.</p>
+        <div class="m-actions-row">
+          <button type="button" class="m-btn m-btn-primary" id="btnStartQrCam">📷 Kamerayı Aç & QR Tara</button>
+          <button type="button" class="m-btn" id="btnStopQrCam" style="display:none;">⏹️ Kamerayı Kapat</button>
+          <button type="button" class="m-btn" id="btnNfcWrite">📲 NFC Etikete Yaz</button>
+        </div>
+        <div id="qrCamWrap" style="display:none; margin-top:10px;">
+          <video id="qrVideo" playsinline autoplay muted></video>
+          <div id="qrScanHint" class="m-sub" style="margin-top:6px;">Kamerayı kovan QR etiketine tutun...</div>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>🏷️ Telefondan QR Etiketi Oluştur</h3>
+        <div class="m-field" style="margin-top:8px;">
+          <label>Kovan Seç</label>
+          <select id="mobQrHiveSelect">
+            ${hives.map((h) => `<option value="${esc(h.id)}" ${h.id === selId ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div style="text-align:center; margin:10px 0;">
+          <div class="qr-box">${qrSvg}</div>
+          <div class="m-sub" style="margin-top:6px; word-break:break-all;">${esc(url)}</div>
+        </div>
+        <div class="m-alert">
+          <h4>iPhone NFC Kestirmesi İpucu</h4>
+          <p>iPhone Kestirmeler → Otomasyon → NFC → "URL Aç" diyerek yukarıdaki kovan bağlantısını NFC etikete bağlayabilirsiniz. Etikete dokununca bu kovan doğrudan açılır.</p>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderVoiceTab() {
+    const hives = (mState.data && mState.data.hives) || [];
+    const notes = [...((mState.data && mState.data.voiceNotes) || [])].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    return `
+      ${!isStandaloneApp() && !mState.installDismissed ? `
+        <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
+          <div class="m-card-head" style="margin-bottom:6px;">
+            <div>
+              <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
+              <div class="m-sub">Ana ekrana ekleyerek arılıkta internetsiz tam ekran kullanın</div>
+            </div>
+            <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
+          </div>
+          <div class="m-actions-row">
+            <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
+          </div>
+          <div style="margin-top:6px;">
+            <a href="/offline.html" download="aricilik-cevrimdisi.html" class="m-btn m-btn-sm m-btn-block" style="text-decoration:none; text-align:center;">📥 Bilgisayar Kapalıyken Aç (iPhone Çevrimdışı Dosyası)</a>
+          </div>
+        </div>
+      ` : ''}
+      <div class="m-card">
+        <h3>🎙️ Sese Duyarlı Komutlar</h3>
+        <p class="m-sub">Alttaki "Komut" sekmesine dokunduğunuzda ses tanıma doğrudan başlar. Eldivenle çalışırken Türkçe komut verebilirsiniz:</p>
+        <div style="font-size:12.5px; color:var(--muted); margin:8px 0;">
+          Örnek komutlar: <strong>"Kovan 1 aç"</strong>, <strong>"Kovan 2 muayene"</strong>, <strong>"Takvim"</strong>, <strong>"Foto analiz"</strong>, <strong>"QR oku"</strong>, <strong>"Uyarılar"</strong>, <strong>"Notlar"</strong>, <strong>"Senkronize et"</strong>, <strong>"Not ekle ana arı görüldü"</strong>
+        </div>
+        <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnRunVoiceCommand">
+          ${mState.listening ? '🔴 Dinleniyor... Konuşun' : '🎙️ Sesli Komut Ver'}
+        </button>
+        <form id="mobTypedCmdForm" style="display:flex; gap:6px; margin-top:8px;">
+          <input type="text" id="mobTypedCmdInput" placeholder="Veya komutu buraya yazıp çalıştırın..." style="flex:1; padding:7px 9px; border-radius:8px; border:1px solid var(--border);" />
+          <button type="submit" class="m-btn m-btn-sm">Çalıştır</button>
+        </form>
+        ${mState.lastTranscript ? `<div class="m-alert success" style="margin-top:10px;"><h4>Algılanan Komut</h4><p>${esc(mState.lastTranscript)}</p></div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderNotesTab() {
+    const hives = (mState.data && mState.data.hives) || [];
+    const notes = [...((mState.data && mState.data.voiceNotes) || [])].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const gNotes = [...((mState.data && mState.data.generalNotes) || [])].sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+    const fmtDateTime = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return formatTr(iso);
+      return `${formatTr(iso)} ${d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+    };
+
+    return `
+      <div class="m-card">
+        <h3>📝 Yazılı Not Ekle (Masaüstüyle Senkronize)</h3>
+        <form id="mobWrittenNoteForm" style="margin-top:8px;">
+          <div class="m-field" style="margin-bottom:6px;">
+            <input type="text" id="mobWrittenNoteTitle" placeholder="Not başlığı (ör. Kovan #1 Kontrol)" required />
+          </div>
+          <div class="m-field" style="margin-bottom:8px;">
+            <textarea id="mobWrittenNoteText" rows="2" placeholder="Saha notunuzu yazın..." required></textarea>
+          </div>
+          <button type="submit" class="m-btn m-btn-primary m-btn-block">💾 Yazılı Notu Kaydet</button>
+        </form>
+        ${gNotes.length === 0 ? '<p class="m-sub" style="margin-top:8px;">Henüz yazılı not eklenmemiş.</p>' : `
+          <div style="margin-top:10px;">
+            <div class="m-sub" style="margin-bottom:4px;">Düzenlemek için notun üzerine dokunun:</div>
+            ${gNotes.slice(0, 20).map((gn) => `
+              <div data-edit-mob-note="${esc(gn.id)}" style="padding:8px; margin-bottom:6px; border:1px solid var(--border); border-radius:8px; cursor:pointer; background:rgba(255,255,255,0.65);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <strong>${esc(gn.title || 'Not')}</strong>
+                  <span class="m-sub" style="font-size:11px;">🕒 ${esc(fmtDateTime(gn.updatedAt || gn.createdAt || gn.date))}</span>
+                </div>
+                <div style="font-size:12.5px; margin-top:3px;">${esc(gn.body || gn.text || '')}</div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <div class="m-card">
+        <h3>🗣️ Kovana Sesli Not Kaydet</h3>
+        <div class="m-field" style="margin-top:8px;">
+          <label>İlgili Kovan</label>
+          <select id="voiceHiveSelect">
+            ${hives.map((h) => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="m-field">
+          <label>Yazılı / Sesli Açıklama (İsteğe Bağlı)</label>
+          <input type="text" id="voiceNoteText" placeholder="Örn: Alt katta taze yumurta var" />
+        </div>
+        <div class="m-actions-row">
+          <button type="button" class="m-btn ${mState.recording ? 'm-btn-red' : 'm-btn-primary'}" id="btnToggleAudioRec">
+            ${mState.recording ? '⏹️ Kaydı Durdur & Kaydet' : '⏺️ Ses Kaydı Başlat'}
+          </button>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>🎙️ Kayıtlı Sesli Notlar (${notes.length})</h3>
+        ${notes.length === 0 ? '<p class="m-sub">Henüz sesli not kaydedilmedi.</p>' : notes.slice(0, 15).map((n) => {
+          const hive = hives.find((h) => h.id === n.hiveId);
+          return `
+            <div style="padding:8px 0; border-bottom:1px solid var(--border);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <span><strong>${esc(hive ? hive.name : 'Genel')}</strong> · <span class="m-sub">🕒 ${esc(fmtDateTime(n.createdAt))}</span></span>
+                <button type="button" class="m-btn m-btn-sm m-btn-red" data-mdel-voicenote="${esc(n.id)}" style="padding:2px 8px; min-height:24px;">Sil</button>
+              </div>
+              ${n.transcript ? `<div style="font-size:13px; margin:4px 0;">${esc(n.transcript)}</div>` : ''}
+              ${n.audioDataUrl ? `<audio controls src="${esc(n.audioDataUrl)}" style="width:100%; height:36px;"></audio>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function getDismissedAlertSet() {
+    try {
+      const raw = localStorage.getItem('aricilik_mob_dismissed_alerts');
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch (_e) { return new Set(); }
+  }
+  function saveDismissedAlertSet(setObj) {
+    try { localStorage.setItem('aricilik_mob_dismissed_alerts', JSON.stringify([...setObj].slice(-100))); } catch (_e) {}
+  }
+
+  function renderAlertsTab() {
+    const allAlerts = computeReminders();
+    const dismissed = getDismissedAlertSet();
+    const alerts = allAlerts.filter((a) => !dismissed.has(a.title));
+    return `
+      ${!isStandaloneApp() && !mState.installDismissed ? `
+        <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
+          <div class="m-card-head" style="margin-bottom:6px;">
+            <div>
+              <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
+              <div class="m-sub">Ana ekrana ekleyerek arılıkta internetsiz tam ekran kullanın</div>
+            </div>
+            <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
+          </div>
+          <div class="m-actions-row">
+            <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
+          </div>
+          <div style="margin-top:6px;">
+            <a href="/offline.html" download="aricilik-cevrimdisi.html" class="m-btn m-btn-sm m-btn-block" style="text-decoration:none; text-align:center;">📥 Bilgisayar Kapalıyken Aç (iPhone Çevrimdışı Dosyası)</a>
+          </div>
+        </div>
+      ` : ''}
+      <div class="m-card">
+        <div class="m-card-head">
+          <div>
+            <h3>🔔 Biyolojik Takvim & Otomatik Uyarılar</h3>
+            <div class="m-sub">Görüldü yapmak için uyarıyı sağa/sola kaydırın veya ✓ Görüldü'ye basın</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="m-btn m-btn-sm" id="btnEnableMobNotify">Bildirim İzni</button>
+          </div>
+        </div>
+        ${dismissed.size > 0 ? `<button type="button" class="m-btn m-btn-sm" id="btnResetDismissedAlerts" style="margin-top:6px;">↺ Görülen Uyarıları Tekrar Göster (${dismissed.size})</button>` : ''}
+      </div>
+      ${alerts.length === 0 ? '<div class="m-card"><p>Şu an acil hatırlatma veya uyarı yok. Her şey yolunda!</p></div>' : alerts.map((a) => `
+        <div class="m-alert ${a.level === 'danger' ? 'danger' : ''}" data-swipe-alert="${esc(a.title)}" style="transition:transform 0.18s ease, opacity 0.18s ease;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <h4 style="margin:0;">${esc(a.title)}</h4>
+            <button type="button" class="m-btn m-btn-sm" data-dismiss-alert="${esc(a.title)}" style="padding:2px 7px; font-size:11px; min-height:24px; flex-shrink:0;">✓ Görüldü</button>
+          </div>
+          <p style="margin-top:4px;">${esc(a.text)}</p>
+        </div>
+      `).join('')}
+    `;
+  }
+
+  function renderLocationTab() {
+    const s = (mState.data && mState.data.settings) || {};
+    const locText = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || 'İstanbul / Silivri';
+    const elev = s.realAltitudeMeters != null ? `${s.realAltitudeMeters} m` : 'Henüz ölçülmedi';
+    const w = mState.mobWeather || null;
+
+    return `
+      <div class="m-card">
+        <div class="m-card-head">
+          <div>
+            <h3>📍 Arılık Konumu, Hava & Gerçek Rakım</h3>
+            <div class="m-sub">Buradan güncellediğiniz konum masaüstüne otomatik aktarılır</div>
+          </div>
+          <button type="button" class="m-btn m-btn-sm" id="btnBackFromLoc">← Geri</button>
+        </div>
+
+        <div class="m-alert" style="margin-top:8px;">
+          <h4>Aktif Konum: ${esc(locText)}</h4>
+          <p>⛰️ Gerçek Rakım: <strong>${esc(elev)}</strong>${w ? ` · 🌡️ ${w.temp}°C · 💨 ${w.windKmh} km/s` : ''}</p>
+        </div>
+
+        <div class="m-actions-row" style="margin-top:10px;">
+          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnMobAutoLocation">📍 Otomatik Konum & Rakım Bul</button>
+        </div>
+
+        <div class="m-field" style="margin-top:12px;">
+          <label>✏️ Elle Konum Gir (İl, İlçe veya Köy)</label>
+          <input type="text" id="mobManualLocInput" value="${esc(s.customLocationLabel || '')}" placeholder="Örn: Artvin Borçka veya Yalova Termal" />
+        </div>
+        <div class="m-actions-row">
+          <button type="button" class="m-btn m-btn-green m-btn-block" id="btnMobApplyLocation">💾 Konumu Kaydet & Masaüstüne Gönder</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSyncTab() {
+    return `
+      ${!isStandaloneApp() && !mState.installDismissed ? `
+        <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
+          <div class="m-card-head" style="margin-bottom:6px;">
+            <div>
+              <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
+              <div class="m-sub">Ana ekrana ekleyerek arılıkta internetsiz tam ekran kullanın</div>
+            </div>
+            <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
+          </div>
+          <div class="m-actions-row">
+            <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
+          </div>
+          <div style="margin-top:6px;">
+            <a href="/offline.html" download="aricilik-cevrimdisi.html" class="m-btn m-btn-sm m-btn-block" style="text-decoration:none; text-align:center;">📥 Bilgisayar Kapalıyken Aç (iPhone Çevrimdışı Dosyası)</a>
+          </div>
+        </div>
+      ` : ''}
+      <div class="m-card">
+        <h3>☁️ Çevrimiçi / Çevrimdışı Senkronizasyon</h3>
+        <p class="m-sub">Sahada internet yokken tüm kayıtlar telefona yazılır. Eve/internete bağlanınca masaüstü uygulamasıyla eşitlenir.</p>
+        <div class="m-field" style="margin-top:10px;">
+          <label>Masaüstü / Bulut Senkronizasyon Adresi</label>
+          <input type="url" id="mobServerUrlInput" value="${esc(mState.serverUrl)}" placeholder="http://192.168.1.42:47820" />
+        </div>
+        <div class="m-actions-row">
+          <button type="button" class="m-btn m-btn-primary" id="btnDoSync">🔄 Şimdi Senkronize Et</button>
+          <button type="button" class="m-btn" id="btnExportMobJson">💾 JSON Dışa Aktar</button>
+        </div>
+        <div style="margin-top:10px; font-size:12.5px; color:var(--muted);">
+          Bekleyen çevrimdışı işlem: <strong>${mState.queue.length}</strong><br>
+          Son senkronizasyon: <strong>${mState.lastSync ? new Date(mState.lastSync).toLocaleString('tr-TR') : 'Henüz yapılmadı'}</strong>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>📍 Arılık Konumu & Gerçek Rakım</h3>
+        <p class="m-sub">Mevcut Konum: <strong>${esc((mState.data && mState.data.settings && (mState.data.settings.customLocationLabel || [mState.data.settings.district, mState.data.settings.city].filter(Boolean).join(', '))) || 'Belirtilmedi')}</strong>${mState.data && mState.data.settings && mState.data.settings.realAltitudeMeters != null ? ` · ⛰️ ${esc(mState.data.settings.realAltitudeMeters)} m` : ''}</p>
+        <div class="m-actions-row" style="margin-top:8px;">
+          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnOpenLocationFromSync">📍 Konum, Hava & Rakım Ayarla</button>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>🎨 Telefon Teması & Masaüstü Uyumu</h3>
+        <p class="m-sub">İster masaüstündeki temayla otomatik eşleyin, ister telefonda kendi temanızı seçin.</p>
+        <div class="m-actions-row" style="margin-top:8px;">
+          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnOpenThemeFromSync">🎨 Tema, Gece Modu & Büyük Yazı Ayarları</button>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>📱 Telefonuna Uygulama Olarak Kur (iPhone & Android)</h3>
+        <p class="m-sub">Ana ekrana ekleyerek internetin çekmediği arılıkta bile uygulama olarak açabilirsiniz.</p>
+        <div class="m-actions-row" style="margin-top:10px;">
+          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnSyncTabInstall">📲 Ana Ekrana Ekle / Kurulum Rehberi</button>
+        </div>
+        <ol style="margin:10px 0 0; padding-left:18px; font-size:13px; line-height:1.55;">
+          <li><strong>iPhone:</strong> Bu sayfayı <strong>Safari</strong> ile açıp alttaki <strong>Paylaş (⬆️)</strong> → <strong>"Ana Ekrana Ekle"</strong> seçin.</li>
+          <li><strong>Android:</strong> Chrome'da sağ üst <strong>⋮ (Üç Nokta)</strong> → <strong>"Ana ekrana ekle"</strong> veya <strong>"Uygulamayı yükle"</strong> seçin.</li>
+        </ol>
+      </div>
+    `;
+  }
+
+  function compressMobImage(file, maxDim = 800) {
+    return new Promise((resolve) => {
+      if (!file) { resolve(''); return; }
+      const r = new FileReader();
+      r.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.72));
+        };
+        img.onerror = () => resolve('');
+        img.src = r.result;
+      };
+      r.onerror = () => resolve('');
+      r.readAsDataURL(file);
+    });
+  }
+
+  function openMobThemeModal() {
+    const pref = mState.themePref || loadThemePref();
+    openModal('🎨 Telefon Teması & Görünüm', `
+      <div class="m-field">
+        <label>Tema Kaynağı</label>
+        <select id="mobThemeModeSel">
+          <option value="sync" ${pref.mode === 'sync' ? 'selected' : ''}>🔄 Masaüstü Temasıyla Otomatik Eşle</option>
+          <option value="custom" ${pref.mode === 'custom' ? 'selected' : ''}>📱 Telefonda Bağımsız Tema Seç</option>
+        </select>
+      </div>
+      <div class="m-field">
+        <label>Renk & Atmosfer Teması</label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+          ${MOB_THEMES.map((t) => `
+            <button type="button" class="m-btn m-btn-sm ${pref.theme === t.id && pref.mode === 'custom' ? 'm-btn-primary' : ''}" data-pick-mtheme="${t.id}">
+              ${esc(t.label)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+      <div class="m-field">
+        <label>Tek Renk Arka Plan & Renk Skalası</label>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          ${['#fef3c7', '#ecfccb', '#e0f2fe', '#f3e8ff', '#ffe4e6', '#f1f5f9', '#1e293b'].map((c) => `
+            <button type="button" class="m-btn m-btn-sm" data-mob-solidbg="${c}" style="background:${c}; width:28px; min-height:28px; padding:0; border:2px solid ${pref.customBg === c ? '#ea580c' : '#94a3b8'};" title="Düz Renk: ${c}"></button>
+          `).join('')}
+          <input type="color" id="mobCustomBgPicker" value="${esc(pref.customBg || '#fef3c7')}" style="width:36px; height:30px; padding:1px; border-radius:6px;" />
+          <button type="button" class="m-btn m-btn-sm" id="btnMobClearSolidBg" style="background:#fffaf2; color:#5c2d0c; border:1px solid #d97706;">🔄 Temaya Dön</button>
+        </div>
+      </div>
+      <div class="m-field">
+        <label>🎨 Üst Başlık & Logo Alanı Rengi</label>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input type="color" id="mobLogoBgPicker" value="${esc(pref.logoBg || '#9a3412')}" style="width:36px; height:30px; padding:1px; border-radius:6px;" />
+          <button type="button" class="m-btn m-btn-sm" id="btnMobClearLogoBg">Varsayılan</button>
+        </div>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px; margin:10px 0;">
+        <label style="display:flex; align-items:center; gap:8px; font-weight:600;">
+          <input type="checkbox" id="mobThemeDarkChk" ${pref.dark ? 'checked' : ''} />
+          <span>🌙 Gece / Karanlık Saha Modu</span>
+        </label>
+        <label style="display:flex; align-items:center; gap:8px; font-weight:600;">
+          <input type="checkbox" id="mobThemeBigChk" ${pref.bigUi ? 'checked' : ''} />
+          <span>🧤 Büyük Yazı & Eldiven Dostu Butonlar</span>
+        </label>
+        <label style="display:flex; align-items:center; gap:8px; font-weight:600;">
+          <input type="checkbox" id="mobVoiceAlertsChk" ${pref.alertBeep !== false ? 'checked' : ''} />
+          <span>🔔 Uyarı Bildirim Sesi (Bip Sesi)</span>
+        </label>
+      </div>
+      <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnSaveMobTheme">✅ Uygula ve Kaydet</button>
+    `);
+
+    document.querySelectorAll('[data-pick-mtheme]').forEach((b) => {
+      b.onclick = () => {
+        const next = {
+          mode: 'custom',
+          theme: b.getAttribute('data-pick-mtheme'),
+          customBg: '',
+          dark: Boolean(document.getElementById('mobThemeDarkChk') && document.getElementById('mobThemeDarkChk').checked),
+          bigUi: Boolean(document.getElementById('mobThemeBigChk') && document.getElementById('mobThemeBigChk').checked)
+        };
+        saveThemePref(next);
+        openMobThemeModal();
+      };
+    });
+    const modeSel = document.getElementById('mobThemeModeSel');
+    if (modeSel) {
+      modeSel.onchange = () => {
+        saveThemePref({
+          ...pref,
+          mode: modeSel.value,
+          dark: Boolean(document.getElementById('mobThemeDarkChk') && document.getElementById('mobThemeDarkChk').checked),
+          bigUi: Boolean(document.getElementById('mobThemeBigChk') && document.getElementById('mobThemeBigChk').checked)
+        });
+      };
+    }
+    const saveBtn = document.getElementById('btnSaveMobTheme');
+    if (saveBtn) {
+      saveBtn.onclick = () => {
+        const modeVal = (document.getElementById('mobThemeModeSel') && document.getElementById('mobThemeModeSel').value) || pref.mode;
+        const darkVal = Boolean(document.getElementById('mobThemeDarkChk') && document.getElementById('mobThemeDarkChk').checked);
+        const bigVal = Boolean(document.getElementById('mobThemeBigChk') && document.getElementById('mobThemeBigChk').checked);
+        const beepVal = Boolean(document.getElementById('mobVoiceAlertsChk') && document.getElementById('mobVoiceAlertsChk').checked);
+        const nextMode = (darkVal !== pref.dark && modeVal === 'sync') ? 'custom' : modeVal;
+        saveThemePref({ ...pref, mode: nextMode, dark: darkVal, bigUi: bigVal, alertBeep: beepVal });
+        closeModal();
+        showToast('Telefon teması güncellendi!');
+      };
+    }
+    document.querySelectorAll('[data-mob-solidbg]').forEach((b) => {
+      b.onclick = () => {
+        saveThemePref({ ...pref, mode: 'custom', customBg: b.getAttribute('data-mob-solidbg') });
+        openMobThemeModal();
+      };
+    });
+    const mobBgPicker = document.getElementById('mobCustomBgPicker');
+    if (mobBgPicker) {
+      mobBgPicker.oninput = (e) => saveThemePref({ ...pref, mode: 'custom', customBg: e.target.value });
+    }
+    const clrSolid = document.getElementById('btnMobClearSolidBg');
+    if (clrSolid) {
+      clrSolid.onclick = () => {
+        saveThemePref({ ...pref, customBg: '' });
+        openMobThemeModal();
+      };
+    }
+    const mobLogoPicker = document.getElementById('mobLogoBgPicker');
+    if (mobLogoPicker) {
+      mobLogoPicker.oninput = (e) => saveThemePref({ ...pref, mode: 'custom', logoBg: e.target.value });
+    }
+    const clrLogo = document.getElementById('btnMobClearLogoBg');
+    if (clrLogo) {
+      clrLogo.onclick = () => {
+        saveThemePref({ ...pref, logoBg: '' });
+        openMobThemeModal();
+      };
+    }
+  }
+
+  function openMobBulkActionModal() {
+    const hives = (mState.data && mState.data.hives) || [];
+    if (hives.length === 0) {
+      showToast('Önce kovan ekleyin veya masaüstünden eşitleyin.');
+      return;
+    }
+    openModal('⚡ Toplu Kovan İşlemi', `
+      <form id="mobBulkForm">
+        <div class="m-field">
+          <label>İşlem Türü</label>
+          <select name="kind">
+            <option value="feed_11">🍯 İlkbahar 1:1 Şurup Beslemesi</option>
+            <option value="feed_21">🍯 Sonbahar 2:1 Stok Şurubu</option>
+            <option value="feed_cake">🍰 Katı Arı Keki / Fondan</option>
+            <option value="varroa">🌿 Varroa Esans Yağı / Doğal Mücadele</option>
+          </select>
+        </div>
+        <div class="m-field">
+          <label>Miktar / Yöntem (Örn: 500 ml veya Oksalik Asit)</label>
+          <input type="text" name="detail" value="500 ml" required />
+        </div>
+        <div class="m-field">
+          <label>Uygulanacak Kovanlar</label>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; max-height:170px; overflow-y:auto;">
+            ${hives.map((h) => `
+              <label style="display:flex; align-items:center; gap:6px; font-size:13px; background:rgba(234,88,12,0.08); padding:6px 8px; border-radius:8px;">
+                <input type="checkbox" class="mob-bulk-chk" value="${esc(h.id)}" checked />
+                <span>${esc(h.name)}</span>
+              </label>
+            `).join('')}
+          </div>
+        </div>
+        <button type="submit" class="m-btn m-btn-primary m-btn-block">💾 Seçili Kovanlara Uygula</button>
+      </form>
+    `);
+    document.getElementById('mobBulkForm').onsubmit = (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      const kind = fd.get('kind');
+      const detail = String(fd.get('detail') || '').trim();
+      const ids = Array.from(document.querySelectorAll('.mob-bulk-chk:checked')).map((el) => el.value);
+      if (ids.length === 0) { showToast('En az 1 kovan seçin.'); return; }
+      const date = todayIso();
+      if (!Array.isArray(mState.data.feedings)) mState.data.feedings = [];
+      if (!Array.isArray(mState.data.varroaLogs)) mState.data.varroaLogs = [];
+
+      ids.forEach((hiveId, idx) => {
+        if (kind === 'varroa') {
+          const item = { id: `var-${Date.now()}-${idx}`, hiveId, date, method: detail || 'Varroa Uygulaması', fallenMites: 0, withdrawalDays: 0, notes: 'Mobil toplu işlem', updatedAt: new Date().toISOString() };
+          mState.data.varroaLogs.push(item);
+          queueMutation('varroaLogs', item);
+        } else {
+          const typeLabel = kind === 'feed_21' ? '2:1 Şurup' : kind === 'feed_cake' ? 'Arı Keki' : '1:1 Şurup';
+          const item = { id: `feed-${Date.now()}-${idx}`, hiveId, date, type: typeLabel, amount: detail || '500 ml', seasonPurpose: 'Toplu Mobil İşlem', updatedAt: new Date().toISOString() };
+          mState.data.feedings.push(item);
+          queueMutation('feedings', item);
+        }
+      });
+      saveLocal();
+      closeModal();
+      render();
+      showToast(`${ids.length} kovana toplu kayıt eklendi!`);
+    };
+  }
+
+  function openMobInspectionModal(hiveId) {
+    const hive = (mState.data.hives || []).find((h) => h.id === hiveId);
+    if (!hive) return;
+    openModal(`${hive.name} — Hızlı Muayene & Fotoğraf`, `
+      <form id="mobInspForm">
+        <div class="m-field"><label>Tarih</label><input type="date" name="date" value="${todayIso()}" required /></div>
+        <div class="m-field"><label>Ana Arı Görüldü mü?</label><select name="queenSeen"><option value="true">Evet</option><option value="false">Hayır</option></select></div>
+        <div class="m-field"><label>Günlük Yumurta?</label><select name="freshEggs"><option value="true">Var</option><option value="false">Yok</option></select></div>
+        <div class="m-field"><label>Oğul Memesi?</label><select name="swarmCells"><option value="false">Yok</option><option value="true">Var!</option></select></div>
+        <div class="m-field">
+          <label>📸 Çıta / Kovan Fotoğrafı (Kamera / Galeri)</label>
+          <input type="file" id="mobInspPhoto" accept="image/*" />
+        </div>
+        <div class="m-field">
+          <label>🩺 Görsel Hastalık Ön Tarama</label>
+          <select name="diseaseSign" id="mobDiseaseCheck">
+            <option value="Yok">✓ Sağlıklı Görünüm (Belirti Yok)</option>
+            <option value="Delikli kapalı yavru / Kötü koku">⚠️ Delikli Kapalı Yavru / Kötü Koku (Yavru Çürüklüğü Şüphesi)</option>
+            <option value="Kanatsız veya kıvrık kanatlı arılar">⚠️ Kanatsız / Kıvrık Kanatlı Arı (Varroa / Deforme Kanat)</option>
+            <option value="Beyaz-gri taşlaşmış larva (mumya)">⚠️ Beyaz/Gri Mumyalaşmış Larva (Kireç Hastalığı)</option>
+            <option value="Kovan önünde sürünen arılar">⚠️ Kovan Önünde Sürünen Arılar (Nosema / Virüs)</option>
+          </select>
+        </div>
+        <div id="mobPreScreenHint" class="m-alert" style="display:none; margin-bottom:10px;"></div>
+        <div class="m-field"><label>Yapılan İşlem / Not</label><input type="text" name="actionTaken" placeholder="Örn: Genel kontrol yapıldı" required /></div>
+        <button type="submit" class="m-btn m-btn-primary m-btn-block">Kaydet</button>
+      </form>
+    `);
+    const dSel = document.getElementById('mobDiseaseCheck');
+    const hint = document.getElementById('mobPreScreenHint');
+    if (dSel && hint) {
+      dSel.onchange = () => {
+        if (dSel.value === 'Yok') { hint.style.display = 'none'; return; }
+        hint.style.display = 'block';
+        hint.className = 'm-alert danger';
+        hint.innerHTML = `<h4>Ön Tarama Uyarısı</h4><p>${esc(dSel.value)} tespit edildi. Başka kovana çıta aktarmayın; masaüstü Hastalık & Erken Uyarı sekmesinden kovanı bayraklayın.</p>`;
+      };
+    }
+    document.getElementById('mobInspForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const photoInput = document.getElementById('mobInspPhoto');
+      const photoFile = photoInput && photoInput.files && photoInput.files[0];
+      const photoDataUrl = photoFile ? await compressMobImage(photoFile, 800) : '';
+      const item = {
+        id: `insp-${Date.now()}`,
+        hiveId,
+        date: String(fd.get('date')),
+        queenSeen: fd.get('queenSeen') === 'true',
+        freshEggs: fd.get('freshEggs') === 'true',
+        swarmCells: fd.get('swarmCells') === 'true',
+        foodStock: 'Yeterli',
+        diseaseSign: String(fd.get('diseaseSign') || 'Yok'),
+        actionTaken: String(fd.get('actionTaken')).trim(),
+        notes: 'Mobil sahadan kaydedildi',
+        photoDataUrl,
+        updatedAt: new Date().toISOString()
+      };
+      mState.data.inspections.push(item);
+      hive.lastInspection = item.date;
+      saveLocal();
+      queueMutation('inspections', item);
+      closeModal();
+      render();
+      showToast('Muayene kaydedildi!');
+    };
+  }
+
+  function openMobFlagModal(hiveId) {
+    const hive = (mState.data.hives || []).find((h) => h.id === hiveId);
+    if (!hive) return;
+    openModal(`${hive.name} — Sağlık Bayrağı`, `
+      <form id="mobFlagForm">
+        <div class="m-field">
+          <label>Durum Bayrağı</label>
+          <select name="healthFlag">
+            <option value="none" ${hive.healthFlag === 'none' ? 'selected' : ''}>✓ Sağlıklı (Bayrak Yok)</option>
+            <option value="orange" ${hive.healthFlag === 'orange' ? 'selected' : ''}>🟧 Turuncu Bayrak (Risk / Gözlem)</option>
+            <option value="red" ${hive.healthFlag === 'red' ? 'selected' : ''}>🚩 Kırmızı Bayrak (Tedavi / Karantina)</option>
+          </select>
+        </div>
+        <div class="m-field"><label>Sebep / Not</label><input type="text" name="reason" value="${esc(hive.healthFlagReason || '')}" placeholder="Örn: Varroa şüphesi" /></div>
+        <button type="submit" class="m-btn m-btn-primary m-btn-block">Bayrağı Güncelle</button>
+      </form>
+    `);
+    document.getElementById('mobFlagForm').onsubmit = (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      hive.healthFlag = String(fd.get('healthFlag'));
+      hive.healthFlagReason = String(fd.get('reason')).trim();
+      saveLocal();
+      queueMutation('hivesPatch', { id: hive.id, healthFlag: hive.healthFlag, healthFlagReason: hive.healthFlagReason, updatedAt: new Date().toISOString() });
+      closeModal();
+      render();
+      showToast('Sağlık bayrağı güncellendi.');
+    };
+  }
+
+  let mediaRec = null;
+  let audioChunks = [];
+  let voiceRecObj = null;
+  let liveVoiceTranscript = '';
+
+  async function toggleAudioRecording() {
+    const btn = document.getElementById('btnToggleAudioRec');
+    if (mState.recording && mediaRec) {
+      if (voiceRecObj) { try { voiceRecObj.stop(); } catch (_e) {} }
+      mediaRec.stop();
+      mState.recording = false;
+      if (btn) btn.textContent = '⏺️ Ses Kaydı Başlat';
+      return;
+    }
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Yerel ağda (HTTP) mikrofon erişimi tarayıcı tarafından kısıtlı. Yukarıdaki Yazılı Not kutusunu kullanabilirsiniz.');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunks = [];
+      liveVoiceTranscript = '';
+      mediaRec = new MediaRecorder(stream);
+      const hiveId = (document.getElementById('voiceHiveSelect') && document.getElementById('voiceHiveSelect').value) || mState.selectedHiveId || ((mState.data.hives[0] && mState.data.hives[0].id) || '');
+      const typedText = (document.getElementById('voiceNoteText') && document.getElementById('voiceNoteText').value.trim()) || '';
+
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        try {
+          voiceRecObj = new SR();
+          voiceRecObj.lang = 'tr-TR';
+          voiceRecObj.continuous = true;
+          voiceRecObj.interimResults = false;
+          voiceRecObj.onresult = (ev) => {
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              if (ev.results[i].isFinal) {
+                liveVoiceTranscript += (liveVoiceTranscript ? ' ' : '') + ev.results[i][0].transcript;
+              }
+            }
+          };
+          voiceRecObj.start();
+        } catch (_e) { voiceRecObj = null; }
+      }
+
+      mediaRec.ondataavailable = (ev) => { if (ev.data.size > 0) audioChunks.push(ev.data); };
+      mediaRec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunks, { type: mediaRec.mimeType || 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          let aiTrans = '';
+          if (!liveVoiceTranscript && !typedText && navigator.onLine) {
+            try {
+              const base = (mState.serverUrl || window.location.origin).replace(/\/+$/, '');
+              const resp = await fetch(`${base}/api/transcribe-audio`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dataUrl: reader.result })
+              });
+              const trJson = await resp.json();
+              if (trJson && trJson.ok && trJson.transcript) aiTrans = trJson.transcript;
+            } catch (_e) {}
+          }
+          const finalTranscript = (liveVoiceTranscript || aiTrans || typedText || 'Sesli saha notu').trim();
+          const item = {
+            id: `voice-${Date.now()}`,
+            hiveId,
+            createdAt: new Date().toISOString(),
+            transcript: finalTranscript,
+            audioDataUrl: reader.result
+          };
+          if (!Array.isArray(mState.data.voiceNotes)) mState.data.voiceNotes = [];
+          mState.data.voiceNotes.unshift(item);
+          queueMutation('voiceNotes', item);
+
+          if (!Array.isArray(mState.data.generalNotes)) mState.data.generalNotes = [];
+          const hiveObj = (mState.data.hives || []).find((x) => x.id === hiveId);
+          const nowIso = new Date().toISOString();
+          const gn = {
+            id: `gn-${Date.now()}`,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            category: 'Sesli Not Çevirisi',
+            title: `${hiveObj ? hiveObj.name + ' — ' : ''}Sesli Not`,
+            body: finalTranscript
+          };
+          mState.data.generalNotes.unshift(gn);
+          queueMutation('generalNotes', gn);
+
+          saveLocal();
+          render();
+          showToast('Sesli not hem ses hem yazılı not olarak kaydedildi!');
+        };
+        reader.readAsDataURL(blob);
+      };
+      mediaRec.start();
+      mState.recording = true;
+      render();
+      showToast('Ses kaydı & yazıya çevirme başladı...');
+    } catch (err) {
+      showToast('Mikrofon izni alınamadı: ' + err.message);
+    }
+  }
+
+  function processVoiceCommand(text) {
+    const t = String(text || '').toLowerCase().trim();
+    mState.lastTranscript = text;
+    if (!t) {
+      showToast('Komut algılanamadı.');
+      return;
+    }
+    if (t.includes('qr')) {
+      mState.tab = 'qr';
+      render();
+      showToast('✅ Komut uygulandı: QR sekmesi açıldı');
+      return;
+    }
+    if (t.includes('takvim')) {
+      mState.tab = 'calendar';
+      render();
+      showToast('✅ Komut uygulandı: Takvim açıldı');
+      return;
+    }
+    if (t.includes('foto') || t.includes('analiz') || t.includes('hastalık')) {
+      mState.tab = 'analyze';
+      render();
+      showToast('✅ Komut uygulandı: Foto Analiz açıldı');
+      return;
+    }
+    if (t.includes('konum') || t.includes('hava')) {
+      mState.tab = 'location';
+      render();
+      showToast('✅ Komut uygulandı: Konum & Hava açıldı');
+      return;
+    }
+    if (t.includes('notlar')) {
+      mState.tab = 'notes';
+      render();
+      showToast('✅ Komut uygulandı: Notlar açıldı');
+      return;
+    }
+    if (t.includes('uyarı') || t.includes('hatırlat')) {
+      mState.tab = 'alerts';
+      render();
+      showToast('✅ Komut uygulandı: Uyarılar açıldı');
+      return;
+    }
+    if (t.includes('senkron') || t.includes('eşitle')) {
+      syncWithDesktop(false);
+      showToast('✅ Komut uygulandı: Senkronizasyon başlatıldı');
+      return;
+    }
+    if (t.startsWith('not ') || t.includes('not ekle')) {
+      const cleanNote = text.replace(/not ekle/i, '').trim();
+      const targetHive = mState.selectedHiveId || (mState.data.hives[0] && mState.data.hives[0].id) || '';
+      if (cleanNote) {
+        if (!Array.isArray(mState.data.voiceNotes)) mState.data.voiceNotes = [];
+        const item = { id: `voice-${Date.now()}`, hiveId: targetHive, createdAt: new Date().toISOString(), transcript: cleanNote, audioDataUrl: '' };
+        mState.data.voiceNotes.unshift(item);
+        queueMutation('voiceNotes', item);
+        if (!Array.isArray(mState.data.generalNotes)) mState.data.generalNotes = [];
+        const gn = { id: `gn-${Date.now()}`, date: todayIso(), category: 'Sesli Not', title: 'Sesli Komut Notu', text: cleanNote };
+        mState.data.generalNotes.unshift(gn);
+        queueMutation('generalNotes', gn);
+        saveLocal();
+        render();
+        showToast('✅ Sesli metin notu eklendi!');
+        return;
+      }
+    }
+    const numMatch = t.match(/(\d+)/);
+    if (numMatch) {
+      const idx = Number(numMatch[1]) - 1;
+      const hive = (mState.data.hives || [])[idx] || (mState.data.hives || []).find((h) => h.name.toLowerCase().includes(numMatch[1]));
+      if (hive) {
+        mState.tab = 'hives';
+        mState.selectedHiveId = hive.id;
+        render();
+        if (t.includes('muayene')) openMobInspectionModal(hive.id);
+        showToast(`✅ Komut uygulandı: ${hive.name}`);
+        return;
+      }
+    }
+    if (t.includes('kovan')) {
+      mState.tab = 'hives';
+      mState.selectedHiveId = null;
+      render();
+      showToast('✅ Komut uygulandı: Kovanlar açıldı');
+      return;
+    }
+    render();
+    showToast(`❓ Anlaşılamadı ("${text.slice(0, 30)}"). Örn: "Kovan 1 aç", "Takvim", "Not ekle ..."`);
+  }
+
+  function startVoiceCommand() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      const typed = prompt('Bu tarayıcıda ses tanıma desteklenmiyor. Komutunuzu yazın (ör. "Kovan 1 aç"):');
+      if (typed) processVoiceCommand(typed);
+      return;
+    }
+    const rec = new SR();
+    rec.lang = 'tr-TR';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    mState.listening = true;
+    document.getElementById('btnTopVoice').classList.add('listening');
+    rec.onresult = (ev) => {
+      const spoken = ev.results[0][0].transcript;
+      processVoiceCommand(spoken);
+    };
+    rec.onerror = () => { showToast('Ses anlaşılamadı, tekrar deneyin.'); };
+    rec.onend = () => {
+      mState.listening = false;
+      document.getElementById('btnTopVoice').classList.remove('listening');
+      if (mState.tab === 'voice') render();
+    };
+    try {
+      rec.start();
+    } catch (_err) {
+      mState.listening = false;
+      document.getElementById('btnTopVoice').classList.remove('listening');
+      const typed = prompt('Ses tanıma başlatılamadı. Komutunuzu yazın (ör. "Kovan 1 aç"):');
+      if (typed) processVoiceCommand(typed);
+    }
+  }
+
+  function handleQrPayload(rawValue) {
+    const val = String(rawValue || '').trim();
+    if (!val) return;
+    let hiveId = '';
+    try {
+      const u = new URL(val);
+      hiveId = u.searchParams.get('hive') || '';
+    } catch (_e) {
+      if (val.startsWith('kovan-')) hiveId = val;
+    }
+    const hive = (mState.data.hives || []).find((h) => h.id === hiveId || h.name.toLowerCase() === val.toLowerCase());
+    if (hive) {
+      stopQrCamera();
+      mState.selectedHiveId = hive.id;
+      mState.tab = 'hives';
+      render();
+      showToast(`${hive.name} açıldı!`);
+    } else if (hiveId) {
+      showToast(`QR okundu (${hiveId}), ancak kovan listede yok. Senkronize edin.`);
+    }
+  }
+
+  function stopQrCamera() {
+    mState.qrScanning = false;
+    if (mState.qrStream) {
+      mState.qrStream.getTracks().forEach((t) => t.stop());
+      mState.qrStream = null;
+    }
+  }
+
+  async function startQrCamera() {
+    const wrap = document.getElementById('qrCamWrap');
+    const video = document.getElementById('qrVideo');
+    const stopBtn = document.getElementById('btnStopQrCam');
+    if (!wrap || !video) return;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Yerel ağda (HTTP) kamera erişimi kısıtlı. Telefonun kendi Kamera uygulamasıyla QR okutabilirsiniz.');
+        return;
+      }
+      mState.qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      video.srcObject = mState.qrStream;
+      wrap.style.display = 'block';
+      if (stopBtn) stopBtn.style.display = 'inline-flex';
+      mState.qrScanning = true;
+
+      if ('BarcodeDetector' in window) {
+        const detector = new BarcodeDetector({ formats: ['qr_code'] });
+        const tick = async () => {
+          if (!mState.qrScanning) return;
+          try {
+            const codes = await detector.detect(video);
+            if (codes && codes.length > 0) {
+              handleQrPayload(codes[0].rawValue);
+              return;
+            }
+          } catch (_e) {}
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      } else {
+        document.getElementById('qrScanHint').textContent = 'iPhone Safari dahili QR okuyucu olarak doğrudan iPhone Kamera uygulamasını da kullanabilirsiniz — QR okutunca Safari bu kovan kartını otomatik açar.';
+      }
+    } catch (err) {
+      showToast('Kamera açılamadı: ' + err.message);
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('[data-open-hive]').forEach((card) => {
+      card.onclick = () => {
+        mState.selectedHiveId = card.getAttribute('data-open-hive');
+        render();
+      };
+    });
+    const back = document.getElementById('btnBackHives');
+    if (back) back.onclick = () => { mState.selectedHiveId = null; render(); };
+
+    const MOB_FRAME_ORDER = ['yavrulu', 'yavrulu_polenli', 'balli', 'polenli', 'balli_polenli', 'ham', 'bos'];
+    const MOB_FRAME_NAMES = { yavrulu: 'Yavrulu', yavrulu_polenli: 'Yavrulu & Polenli', balli: 'Ballı', polenli: 'Polenli', balli_polenli: 'Ballı & Polenli', ham: 'Temel Petek', bos: 'Boş' };
+    document.querySelectorAll('[data-mob-frame]').forEach((el) => {
+      el.onclick = () => {
+        const fk = el.getAttribute('data-mob-frame') || '';
+        const parts = fk.split(':');
+        if (parts.length !== 3) return;
+        const [hiveId, boxKey, idxStr] = parts;
+        const idx = Number(idxStr);
+        const hive = (mState.data && mState.data.hives || []).find((h) => h.id === hiveId);
+        if (!hive) return;
+        const prop = boxKey === 'super' ? 'superLayout' : 'broodBoxLayout';
+        const cap = Number((mState.data.settings && mState.data.settings.hiveFrameCapacity) || 10);
+        const arr = Array.isArray(hive[prop]) ? [...hive[prop]] : [];
+        while (arr.length < cap) arr.push('bos');
+        const cur = arr[idx] || 'bos';
+        const nextType = MOB_FRAME_ORDER[(MOB_FRAME_ORDER.indexOf(cur) + 1) % MOB_FRAME_ORDER.length];
+        arr[idx] = nextType;
+        hive[prop] = arr;
+        const bArr = Array.isArray(hive.broodBoxLayout) ? hive.broodBoxLayout : [];
+        const sArr = Array.isArray(hive.superLayout) ? hive.superLayout : [];
+        hive.broodBoxFrames = bArr.filter((t) => t !== 'bos').length;
+        hive.superFrames = sArr.filter((t) => t !== 'bos').length;
+        hive.broodCount = [...bArr, ...sArr].filter((t) => t === 'yavrulu' || t === 'yavrulu_polenli').length;
+        hive.honeyPollenCount = [...bArr, ...sArr].filter((t) => t === 'balli' || t === 'polenli' || t === 'balli_polenli' || t === 'yavrulu_polenli').length;
+        mState.liftedMobFrame = fk;
+        saveLocal();
+        queueMutation('hivesPatch', hive);
+        render();
+        showToast(`${idx + 1}. çıta: ${MOB_FRAME_NAMES[nextType] || nextType}`);
+      };
+    });
+    document.querySelectorAll('[data-mob-unlift]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        mState.liftedMobFrame = null;
+        render();
+      };
+    });
+
+    document.querySelectorAll('[data-mdel-voicenote]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute('data-mdel-voicenote');
+        mState.data.voiceNotes = (mState.data.voiceNotes || []).filter((v) => v.id !== id);
+        queueMutation('deletedIds', id);
+        saveLocal();
+        render();
+        showToast('Sesli not silindi.');
+      };
+    });
+
+    document.querySelectorAll('[data-dismiss-alert]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute('data-dismiss-alert');
+        const setObj = getDismissedAlertSet();
+        setObj.add(key);
+        saveDismissedAlertSet(setObj);
+        render();
+        showToast('Uyarı görüldü olarak işaretlendi.');
+      };
+    });
+    document.querySelectorAll('[data-swipe-alert]').forEach((card) => {
+      let startX = 0;
+      let curX = 0;
+      card.addEventListener('touchstart', (ev) => {
+        if (ev.touches && ev.touches[0]) startX = ev.touches[0].clientX;
+      }, { passive: true });
+      card.addEventListener('touchmove', (ev) => {
+        if (!ev.touches || !ev.touches[0]) return;
+        curX = ev.touches[0].clientX - startX;
+        if (Math.abs(curX) > 10) {
+          card.style.transform = `translateX(${curX}px)`;
+          card.style.opacity = String(Math.max(0.25, 1 - Math.abs(curX) / 180));
+        }
+      }, { passive: true });
+      card.addEventListener('touchend', () => {
+        if (Math.abs(curX) >= 70) {
+          const key = card.getAttribute('data-swipe-alert');
+          const setObj = getDismissedAlertSet();
+          setObj.add(key);
+          saveDismissedAlertSet(setObj);
+          render();
+          showToast('Uyarı kaydırılarak görüldü yapıldı.');
+        } else {
+          card.style.transform = '';
+          card.style.opacity = '';
+        }
+        curX = 0;
+      });
+    });
+    const btnResetDis = document.getElementById('btnResetDismissedAlerts');
+    if (btnResetDis) {
+      btnResetDis.onclick = () => {
+        localStorage.removeItem('aricilik_mob_dismissed_alerts');
+        render();
+      };
+    }
+
+    const btnYearToggle = document.getElementById('btnMobCalYearToggle');
+    if (btnYearToggle) btnYearToggle.onclick = () => { mState.calYearView = !mState.calYearView; render(); };
+    const btnPrevY = document.getElementById('btnMobCalPrevYear');
+    if (btnPrevY) btnPrevY.onclick = () => { mState.calYear -= 1; render(); };
+    const btnNextY = document.getElementById('btnMobCalNextYear');
+    if (btnNextY) btnNextY.onclick = () => { mState.calYear += 1; render(); };
+
+    const btnLocQuick = document.getElementById('btnMobLocationQuick');
+    if (btnLocQuick) btnLocQuick.onclick = () => { mState.tab = 'location'; render(); };
+    const btnLocFromSync = document.getElementById('btnOpenLocationFromSync');
+    if (btnLocFromSync) btnLocFromSync.onclick = () => { mState.tab = 'location'; render(); };
+    const btnBackLoc = document.getElementById('btnBackFromLoc');
+    if (btnBackLoc) btnBackLoc.onclick = () => { mState.tab = 'hives'; render(); };
+
+    async function applyMobileLocationUpdate({ lat, lon, city, district, label }) {
+      const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,wind_speed_10m&timezone=Europe%2FIstanbul`;
+      const fRes = await fetch(fUrl);
+      const fData = await fRes.json();
+      const elev = fData && fData.elevation != null ? Math.round(Number(fData.elevation)) : null;
+      if (fData && fData.current) {
+        mState.mobWeather = {
+          temp: Math.round(Number(fData.current.temperature_2m ?? 18)),
+          windKmh: Math.round(Number(fData.current.wind_speed_10m || 0))
+        };
+      }
+      if (!mState.data.settings) mState.data.settings = {};
+      const patch = {
+        customLocationLabel: label
+      };
+      if (city) patch.city = city;
+      if (district) patch.district = district;
+      if (elev != null && !Number.isNaN(elev)) {
+        patch.realAltitudeMeters = elev;
+        patch.altitude = elev >= 1000 ? 'yuksek' : elev >= 400 ? 'orta' : 'alcak';
+      }
+      Object.assign(mState.data.settings, patch);
+      saveLocal();
+      queueMutation('settingsPatch', patch);
+      render();
+      showToast(`Konum kaydedildi${elev != null ? ` (${elev} m rakım)` : ''}!`);
+    }
+
+    const btnAutoLoc = document.getElementById('btnMobAutoLocation');
+    if (btnAutoLoc) {
+      btnAutoLoc.onclick = async () => {
+        const prev = btnAutoLoc.textContent;
+        btnAutoLoc.disabled = true;
+        btnAutoLoc.textContent = '📍 Konum bulunuyor...';
+        try {
+          let lat = null, lon = null, city = '', district = '', label = '';
+          if (navigator.geolocation) {
+            try {
+              const pos = await new Promise((resolve, reject) =>
+                navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000, maximumAge: 60000 })
+              );
+              lat = pos.coords.latitude;
+              lon = pos.coords.longitude;
+              label = `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+            } catch (_geoErr) {}
+          }
+          if (lat == null || lon == null) {
+            try {
+              const wRes = await fetch('https://ipwho.is/');
+              const w = await wRes.json();
+              if (w && w.success !== false && w.latitude != null && w.longitude != null) {
+                lat = Number(w.latitude);
+                lon = Number(w.longitude);
+                city = w.region || w.city || '';
+                district = w.city || '';
+              }
+            } catch (_eW) {}
+          }
+          if (lat == null || lon == null) {
+            try {
+              const ipRes = await fetch('https://ipapi.co/json/');
+              const ip = await ipRes.json();
+              if (ip && !ip.error && ip.latitude != null && ip.longitude != null) {
+                lat = Number(ip.latitude);
+                lon = Number(ip.longitude);
+                city = ip.region || ip.city || '';
+                district = ip.city || '';
+              }
+            } catch (_eIp) {}
+          }
+          if (lat == null || lon == null) throw new Error('Konum alınamadı.');
+          try {
+            const revRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&accept-language=tr`);
+            const rev = await revRes.json();
+            const a = (rev && rev.address) || {};
+            if (a.province || a.state) city = a.province || a.state;
+            if (a.town || a.city_district || a.county || a.district) district = a.town || a.city_district || a.county || a.district;
+          } catch (_eRev) {}
+          label = [district, city].filter(Boolean).join(', ') || `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+          await applyMobileLocationUpdate({ lat, lon, city, district, label });
+        } catch (err) {
+          showToast('Otomatik konum alınamadı; elle yazıp deneyebilirsiniz.');
+        } finally {
+          btnAutoLoc.disabled = false;
+          btnAutoLoc.textContent = prev;
+        }
+      };
+    }
+
+    const btnApplyLoc = document.getElementById('btnMobApplyLocation');
+    if (btnApplyLoc) {
+      btnApplyLoc.onclick = async () => {
+        const inp = document.getElementById('mobManualLocInput');
+        const q = inp ? inp.value.trim() : '';
+        if (!q) { showToast('Lütfen bir konum adı yazın.'); return; }
+        const prev = btnApplyLoc.textContent;
+        btnApplyLoc.disabled = true;
+        btnApplyLoc.textContent = '📍 Konum & rakım aranıyor...';
+        try {
+          const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=tr&format=json`;
+          const gRes = await fetch(gUrl);
+          const gData = await gRes.json();
+          const hit = gData && Array.isArray(gData.results) && gData.results.length > 0
+            ? (gData.results.find((r) => r.country_code === 'TR') || gData.results[0])
+            : null;
+          if (!hit) { showToast('Bu isimle konum bulunamadı.'); return; }
+          const label = [hit.name, hit.admin1].filter(Boolean).join(', ') || q;
+          await applyMobileLocationUpdate({
+            lat: hit.latitude,
+            lon: hit.longitude,
+            city: hit.admin1 || q,
+            district: hit.name || q,
+            label
+          });
+        } catch (_err) {
+          showToast('Konum araması için internet bağlantısı gerekiyor.');
+        } finally {
+          btnApplyLoc.disabled = false;
+          btnApplyLoc.textContent = prev;
+        }
+      };
+    }
+
+    const btnBulk = document.getElementById('btnMobBulkAction');
+    if (btnBulk) btnBulk.onclick = openMobBulkActionModal;
+    const btnThemeSync = document.getElementById('btnOpenThemeFromSync');
+    if (btnThemeSync) btnThemeSync.onclick = openMobThemeModal;
+    const btnScanQuick = document.getElementById('btnMobScanQuick');
+    if (btnScanQuick) btnScanQuick.onclick = () => { mState.tab = 'qr'; render(); };
+    const btnAnalyzeQuick = document.getElementById('btnMobAnalyzeQuick');
+    if (btnAnalyzeQuick) btnAnalyzeQuick.onclick = () => { mState.tab = 'analyze'; render(); };
+
+    const mobAnalyzePhoto = document.getElementById('mobAnalyzePhoto');
+    const mobAnalyzeCamera = document.getElementById('mobAnalyzeCamera');
+    const btnPickGallery = document.getElementById('btnPickGalleryPhoto');
+    const btnPickCamera = document.getElementById('btnPickCameraPhoto');
+    if (btnPickGallery && mobAnalyzePhoto) btnPickGallery.onclick = () => mobAnalyzePhoto.click();
+    if (btnPickCamera && mobAnalyzeCamera) btnPickCamera.onclick = () => mobAnalyzeCamera.click();
+
+    const handleAnalyzeFile = async (f) => {
+      if (!f) return;
+      const dataUrl = await compressMobImage(f, 800);
+      mState.analyzePhotoDataUrl = dataUrl;
+      mState.lastAiQueenBox = null;
+      const wrap = document.getElementById('mobAnalyzePreviewWrap');
+      const img = document.getElementById('mobAnalyzePreviewImg');
+      const qBox = document.getElementById('mobQueenBoxOverlay');
+      const noteEl = document.getElementById('mobAnalyzeColorNote');
+      if (qBox) qBox.style.display = 'none';
+      if (wrap && img) {
+        img.src = dataUrl;
+        wrap.style.display = 'block';
+      }
+      if (noteEl && dataUrl) {
+        const probeImg = new Image();
+        probeImg.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = 64; c.height = 64;
+          const ctx2 = c.getContext('2d');
+          ctx2.drawImage(probeImg, 0, 0, 64, 64);
+          const px = ctx2.getImageData(0, 0, 64, 64).data;
+          let whitePx = 0, darkPx = 0, warmPx = 0;
+          for (let i = 0; i < px.length; i += 4) {
+            const r = px[i], g = px[i + 1], b = px[i + 2];
+            if (r > 215 && g > 215 && b > 215) whitePx++;
+            else if (r < 55 && g < 55 && b < 55) darkPx++;
+            else if (r > g && g > b) warmPx++;
+          }
+          const total = 64 * 64;
+          const wPct = Math.round((whitePx / total) * 100);
+          const dPct = Math.round((darkPx / total) * 100);
+          mState.analyzePixelStats = { wPct, dPct, warmPct: Math.round((warmPx / total) * 100) };
+          noteEl.textContent = `Fotoğraf ön taraması: Parlak/beyaz alan %${wPct} · Koyu alan %${dPct}`;
+        };
+        probeImg.src = dataUrl;
+      }
+    };
+    if (mobAnalyzePhoto) mobAnalyzePhoto.onchange = () => handleAnalyzeFile(mobAnalyzePhoto.files && mobAnalyzePhoto.files[0]);
+    if (mobAnalyzeCamera) mobAnalyzeCamera.onchange = () => handleAnalyzeFile(mobAnalyzeCamera.files && mobAnalyzeCamera.files[0]);
+
+    const previewImgEl = document.getElementById('mobAnalyzePreviewImg');
+    if (previewImgEl) {
+      previewImgEl.style.cursor = 'zoom-in';
+      previewImgEl.onclick = () => {
+        if (!mState.analyzePhotoDataUrl) return;
+        const b = mState.lastAiQueenBox;
+        const boxStyle = (Array.isArray(b) && b.length === 4)
+          ? `display:block; top:${(b[0] / 10).toFixed(2)}%; left:${(b[1] / 10).toFixed(2)}%; height:${Math.max(4, (b[2] - b[0]) / 10).toFixed(2)}%; width:${Math.max(4, (b[3] - b[1]) / 10).toFixed(2)}%;`
+          : 'display:none;';
+        openModal('🔍 Yakınlaştırılmış Çıta İnceleme', `
+          <div style="position:relative; display:inline-block; width:100%;">
+            <img src="${esc(mState.analyzePhotoDataUrl)}" style="width:100%; border-radius:10px;" />
+            <div style="position:absolute; border:3px solid #facc15; box-shadow:0 0 0 2px rgba(185,28,28,0.85); border-radius:6px; pointer-events:none; ${boxStyle}">
+              <span style="position:absolute; top:-22px; left:-2px; background:#b91c1c; color:#fff; font-size:11px; font-weight:800; padding:2px 6px; border-radius:6px; white-space:nowrap;">👑 Ana Arı</span>
+            </div>
+          </div>
+        `);
+      };
+    }
+
+    const btnRunMobAnalysis = document.getElementById('btnRunMobAnalysis');
+    if (btnRunMobAnalysis) {
+      const EMBEDDED_MOBILE_GEMINI_KEY = '';
+      async function analyzePhotoDirectlyWithGemini(dataUrl, symptoms) {
+        const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(String(dataUrl || ''));
+        if (!m) throw new Error('Geçersiz fotoğraf verisi.');
+        const symText = Array.isArray(symptoms) && symptoms.length > 0
+          ? `Kullanicinin sahada isaretledigi ek belirtiler: ${symptoms.join(', ')}.`
+          : 'Kullanici ek belirti isaretlemedi.';
+        const prompt = [
+          'Sen uzman bir aricilik ve ari sagligi danismanisin. Verilen petek/cita/kovan fotografini dikkatle incele.',
+          symText,
+          'Sadece gecerli JSON dondur (baska hicbir aciklama veya markdown yazma):',
+          '{ "status": "healthy"|"warn"|"danger", "summary": "...", "findings": ["..."], "recommendations": ["..."], "queenFound": true|false, "queenConfidence": "yuksek"|"orta"|"dusuk", "queenBox": [ymin, xmin, ymax, xmax]|null, "queenNote": "..." }',
+          'Kurallar: Hastalik riski varsa status "danger" veya "warn", saglikliysa "healthy" olsun. Fotografta ANA ARI secilebiliyorsa queenFound: true yap ve 0-1000 normalize [ymin, xmin, ymax, xmax] kutu koordinatini ver; emin degilsen queenFound: false ve queenBox: null dondur.'
+        ].join('\n');
+        const attempts = [
+          { model: 'gemini-flash-latest', useThinkingZero: true, timeoutMs: 18000 },
+          { model: 'gemini-flash-lite-latest', useThinkingZero: false, timeoutMs: 22000 }
+        ];
+        let lastErr = null;
+        for (const att of attempts) {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), att.timeoutMs) : null;
+          try {
+            const generationConfig = { temperature: 0.2, responseMimeType: 'application/json' };
+            if (att.useThinkingZero) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${att.model}:generateContent`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': EMBEDDED_MOBILE_GEMINI_KEY
+              },
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }] }],
+                generationConfig
+              }),
+              ...(ctrl ? { signal: ctrl.signal } : {})
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const parsed = await res.json();
+            const text = (parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && parsed.candidates[0].content.parts && parsed.candidates[0].content.parts[0] && parsed.candidates[0].content.parts[0].text) || '';
+            const clean = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+            const json = JSON.parse(clean);
+            const box = Array.isArray(json.queenBox) && json.queenBox.length === 4
+              ? json.queenBox.map((n) => Math.max(0, Math.min(1000, Number(n) || 0)))
+              : null;
+            return {
+              status: ['healthy', 'warn', 'danger'].includes(json.status) ? json.status : 'warn',
+              summary: String(json.summary || 'Görsel analiz tamamlandı.'),
+              findings: Array.isArray(json.findings) ? json.findings.map(String) : [],
+              recommendations: Array.isArray(json.recommendations) ? json.recommendations.map(String) : [],
+              queenFound: Boolean(json.queenFound && box),
+              queenConfidence: String(json.queenConfidence || 'orta'),
+              queenBox: box,
+              queenNote: String(json.queenNote || '')
+            };
+          } catch (err) {
+            lastErr = err;
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        }
+        throw lastErr || new Error('Yapay zeka servisine ulaşılamadı.');
+      }
+
+      btnRunMobAnalysis.onclick = async () => {
+        const hiveId = (document.getElementById('mobAnalyzeHive') && document.getElementById('mobAnalyzeHive').value) || 'kovan-1';
+        const checked = Array.from(document.querySelectorAll('.mob-sym-chk:checked')).map((el) => el.value);
+        const resCard = document.getElementById('mobAnalysisResultCard');
+        const qBoxEl = document.getElementById('mobQueenBoxOverlay');
+        if (!resCard) return;
+        if (qBoxEl) qBoxEl.style.display = 'none';
+
+        let aiResult = null;
+        let aiFallbackNote = '';
+
+        if (mState.analyzePhotoDataUrl && navigator.onLine) {
+          const prevLabel = btnRunMobAnalysis.textContent;
+          btnRunMobAnalysis.disabled = true;
+          btnRunMobAnalysis.textContent = '🤖 Yapay zeka fotoğrafı inceliyor...';
+          try {
+            // 1. Masaüstü açıksa yerel sunucuyu dene (kısa zaman aşımıyla)
+            try {
+              const base = (mState.serverUrl || window.location.origin).replace(/\/+$/, '');
+              const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+              const res = await fetch(`${base}/api/analyze-photo`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dataUrl: mState.analyzePhotoDataUrl, symptoms: checked }),
+                ...(ctrl ? { signal: ctrl.signal } : {})
+              });
+              if (timer) clearTimeout(timer);
+              const json = await res.json();
+              if (json && json.ok && json.result) {
+                aiResult = json.result;
+              }
+            } catch (_pcErr) {}
+
+            // 2. Masaüstü kapalıysa/ulaşılamadıysa doğrudan telefonun kendi internetiyle Gemini'ye sor
+            if (!aiResult) {
+              aiResult = await analyzePhotoDirectlyWithGemini(mState.analyzePhotoDataUrl, checked);
+            }
+          } catch (_err) {
+            aiFallbackNote = 'İnternet bağlantısı veya servis yanıt vermediği için çevrimdışı ön analiz gösteriliyor.';
+          } finally {
+            btnRunMobAnalysis.disabled = false;
+            btnRunMobAnalysis.textContent = prevLabel;
+          }
+        }
+
+        let riskLevel = 'healthy';
+        let findings = [];
+        let recommendations = [];
+        let summaryText = '';
+        let queenBlockHtml = '';
+
+        if (aiResult) {
+          riskLevel = aiResult.status || 'warn';
+          summaryText = aiResult.summary || '';
+          findings = aiResult.findings || [];
+          recommendations = aiResult.recommendations || [];
+          if (aiResult.queenFound && Array.isArray(aiResult.queenBox) && aiResult.queenBox.length === 4) {
+            const [ymin, xmin, ymax, xmax] = aiResult.queenBox;
+            mState.lastAiQueenBox = aiResult.queenBox;
+            if (qBoxEl) {
+              qBoxEl.style.top = `${(ymin / 10).toFixed(2)}%`;
+              qBoxEl.style.left = `${(xmin / 10).toFixed(2)}%`;
+              qBoxEl.style.height = `${Math.max(4, (ymax - ymin) / 10).toFixed(2)}%`;
+              qBoxEl.style.width = `${Math.max(4, (xmax - xmin) / 10).toFixed(2)}%`;
+              qBoxEl.style.display = 'block';
+            }
+            queenBlockHtml = `<div class="m-alert success" style="margin-top:8px;"><h4>👑 Ana Arı Tespit Edildi (${esc(aiResult.queenConfidence || 'orta')} güven)</h4><p>${esc(aiResult.queenNote || 'Fotoğraf üzerinde sarı/kırmızı çerçeve ile işaretlendi.')}</p></div>`;
+          } else if (aiResult.queenNote) {
+            queenBlockHtml = `<div class="m-alert" style="margin-top:8px;"><h4>👑 Ana Arı Taraması</h4><p>${esc(aiResult.queenNote)}</p></div>`;
+          }
+        } else {
+          if (checked.includes('perforated_brood') || checked.includes('foul_smell')) {
+            riskLevel = 'danger';
+            findings.push('🔴 Amerikan / Avrupa Yavru Çürüklüğü Riski: Çökmüş/delikli kapalı yavru veya kötü koku kritik işarettir. Başka kovana kesinlikle çıta/malzeme aktarmayın, kürdan testi yapın ve veteriner/birliğe danışın.');
+          }
+          if (checked.includes('varroa_mite') || checked.includes('deformed_wing')) {
+            if (riskLevel !== 'danger') riskLevel = 'warn';
+            findings.push('🟠 Varroa & Deforme Kanat Virüsü Riski: Parazit veya kanatsız arı görüldü. Taban çekmecesi sayımı yapıp bal akımı dışındaysa uygun Varroa mücadelesi uygulayın.');
+          }
+          if (checked.includes('chalk_mummy')) {
+            if (riskLevel !== 'danger') riskLevel = 'warn';
+            findings.push('🟠 Kireç Hastalığı Şüphesi: Kovan nemini azaltın, kovanı güneş alan ve yerden yüksek sehpaya alın, küflü/mumyalı çıtaları değiştirin.');
+          }
+          if (checked.includes('crawling_bees') || checked.includes('dysentery')) {
+            if (riskLevel !== 'danger') riskLevel = 'warn';
+            findings.push('🟠 Nosema / Sindirim Stresi Şüphesi: Kovan önünde sürünen arılar ve ishal lekeleri görüldü. Kaliteli kek/şurup ve temiz su sağlayın.');
+          }
+          const ps = mState.analyzePixelStats;
+          if (ps && ps.wPct > 28 && findings.length === 0) {
+            summaryText = 'Fotoğrafta yüksek oranda beyaz/açık renkli alan görüldü (taze beyaz mum kabartma veya kireç mumyası olabilir; yakından kontrol edin).';
+          }
+        }
+
+        const isHealthy = riskLevel === 'healthy' && findings.length === 0;
+        resCard.style.display = 'block';
+        resCard.innerHTML = `
+          <div class="m-card">
+            <h3>${aiResult ? '🤖 Yapay Zeka İncelemesi' : '🩺 Ön Analiz'}: ${isHealthy ? '✅ Sağlıklı Görünüm' : riskLevel === 'danger' ? '🚨 Yüksek Hastalık Riski!' : '⚠️ Dikkat / Takip'}</h3>
+            ${aiFallbackNote ? `<p class="m-sub" style="margin-bottom:6px;">${esc(aiFallbackNote)}</p>` : ''}
+            ${summaryText ? `<div class="m-alert ${isHealthy ? 'success' : ''}" style="margin-top:6px;"><p>${esc(summaryText)}</p></div>` : ''}
+            ${findings.map((f) => `<div class="m-alert ${riskLevel === 'danger' ? 'danger' : ''}" style="margin-top:6px;"><p>${esc(f)}</p></div>`).join('')}
+            ${recommendations.length > 0 ? `<div class="m-alert" style="margin-top:6px;"><h4>💡 Öneriler</h4><p>${recommendations.map(esc).join(' · ')}</p></div>` : ''}
+            ${queenBlockHtml}
+            <div class="m-actions-row" style="margin-top:10px;">
+              <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnSaveAnalysisToHive">💾 Fotoğrafı & Sonucu Kovana Kaydet</button>
+            </div>
+          </div>
+        `;
+
+        const btnSave = document.getElementById('btnSaveAnalysisToHive');
+        if (btnSave) {
+          btnSave.onclick = () => {
+            const hive = (mState.data.hives || []).find((h) => h.id === hiveId);
+            const item = {
+              id: `insp-${Date.now()}`,
+              hiveId,
+              date: todayIso(),
+              queenSeen: true,
+              freshEggs: true,
+              swarmCells: false,
+              foodStock: 'Yeterli',
+              diseaseSign: isHealthy ? 'Yok' : checked.join(', '),
+              actionTaken: isHealthy ? 'Mobil Foto Analizi: Sağlıklı' : 'Mobil Foto Analizi: Risk Tespit Edildi',
+              notes: findings.join(' | ') || 'Mobil foto analizinden kaydedildi',
+              photoDataUrl: mState.analyzePhotoDataUrl || '',
+              updatedAt: new Date().toISOString()
+            };
+            if (!Array.isArray(mState.data.inspections)) mState.data.inspections = [];
+            mState.data.inspections.push(item);
+            if (hive) {
+              hive.lastInspection = item.date;
+              if (!isHealthy) {
+                hive.healthFlag = riskLevel === 'danger' ? 'red' : 'orange';
+                hive.healthFlagReason = item.diseaseSign;
+              }
+            }
+            saveLocal();
+            queueMutation('inspections', item);
+            if (hive && !isHealthy) {
+              queueMutation('hivesPatch', { id: hive.id, healthFlag: hive.healthFlag, healthFlagReason: hive.healthFlagReason, updatedAt: new Date().toISOString() });
+            }
+            mState.analyzePhotoDataUrl = '';
+            showToast('Fotoğraf ve analiz sonucu kovana kaydedildi!');
+            mState.selectedHiveId = hiveId;
+            mState.tab = 'hives';
+            render();
+          };
+        }
+      };
+    }
+
+    const btnInspect = document.getElementById('btnMobInspect');
+    if (btnInspect) btnInspect.onclick = () => openMobInspectionModal(mState.selectedHiveId);
+
+    const btnFlag = document.getElementById('btnMobFlag');
+    if (btnFlag) btnFlag.onclick = () => openMobFlagModal(mState.selectedHiveId);
+
+    const btnMobVoiceNote = document.getElementById('btnMobVoiceNote');
+    if (btnMobVoiceNote) btnMobVoiceNote.onclick = () => { mState.tab = 'voice'; render(); };
+
+    const btnMobShowQr = document.getElementById('btnMobShowQr');
+    if (btnMobShowQr) btnMobShowQr.onclick = () => { mState.tab = 'qr'; render(); };
+
+    const qrSel = document.getElementById('mobQrHiveSelect');
+    if (qrSel) qrSel.onchange = () => { mState.selectedHiveId = qrSel.value; render(); };
+
+    const startCam = document.getElementById('btnStartQrCam');
+    if (startCam) startCam.onclick = startQrCamera;
+    const stopCam = document.getElementById('btnStopQrCam');
+    if (stopCam) stopCam.onclick = () => { stopQrCamera(); render(); };
+
+    const btnNfc = document.getElementById('btnNfcWrite');
+    if (btnNfc) {
+      btnNfc.onclick = async () => {
+        const hiveId = (document.getElementById('mobQrHiveSelect') && document.getElementById('mobQrHiveSelect').value) || 'kovan-1';
+        const url = getHiveUrl(hiveId);
+        if ('NDEFReader' in window) {
+          try {
+            const ndef = new NDEFReader();
+            await ndef.write({ records: [{ recordType: 'url', data: url }] });
+            showToast('NFC etikete yazıldı!');
+          } catch (err) { showToast('NFC yazılamadı: ' + err.message); }
+        } else {
+          if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
+          showToast('Bağlantı kopyalandı! iPhone Kestirmeler ile NFC etikete atayabilirsiniz.');
+        }
+      };
+    }
+
+    const btnVoiceCmd = document.getElementById('btnRunVoiceCommand');
+    if (btnVoiceCmd) btnVoiceCmd.onclick = startVoiceCommand;
+    const typedCmdForm = document.getElementById('mobTypedCmdForm');
+    if (typedCmdForm) {
+      typedCmdForm.onsubmit = (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('mobTypedCmdInput');
+        if (inp && inp.value.trim()) {
+          processVoiceCommand(inp.value.trim());
+          inp.value = '';
+        }
+      };
+    }
+    const writtenNoteForm = document.getElementById('mobWrittenNoteForm');
+    if (writtenNoteForm) {
+      writtenNoteForm.onsubmit = (e) => {
+        e.preventDefault();
+        const tInp = document.getElementById('mobWrittenNoteTitle');
+        const xInp = document.getElementById('mobWrittenNoteText');
+        const title = tInp ? tInp.value.trim() : '';
+        const text = xInp ? xInp.value.trim() : '';
+        if (!title || !text) return;
+        if (!Array.isArray(mState.data.generalNotes)) mState.data.generalNotes = [];
+        const nowIso = new Date().toISOString();
+        const gn = { id: `gn-${Date.now()}`, createdAt: nowIso, updatedAt: nowIso, category: 'Mobil Not', title, body: text };
+        mState.data.generalNotes.unshift(gn);
+        queueMutation('generalNotes', gn);
+        saveLocal();
+        render();
+        showToast('Yazılı not kaydedildi ve masaüstüne eşitlendi!');
+      };
+    }
+    document.querySelectorAll('[data-edit-mob-note]').forEach((el) => {
+      el.onclick = () => {
+        const id = el.getAttribute('data-edit-mob-note');
+        const gn = (mState.data.generalNotes || []).find((x) => x.id === id);
+        if (!gn) return;
+        openModal('📝 Notu Düzenle', `
+          <form id="mobEditNoteForm">
+            <div class="m-field" style="margin-bottom:8px;">
+              <label>Not Başlığı</label>
+              <input type="text" id="mobEditNoteTitle" value="${esc(gn.title || '')}" required />
+            </div>
+            <div class="m-field" style="margin-bottom:10px;">
+              <label>Not İçeriği</label>
+              <textarea id="mobEditNoteBody" rows="4" required>${esc(gn.body || gn.text || '')}</textarea>
+            </div>
+            <div class="m-actions-row">
+              <button type="submit" class="m-btn m-btn-primary" style="flex:1;">💾 Güncelle</button>
+              <button type="button" class="m-btn m-btn-red" id="btnMobDelNote">🗑️ Sil</button>
+            </div>
+          </form>
+        `);
+        const ef = document.getElementById('mobEditNoteForm');
+        if (ef) {
+          ef.onsubmit = (ev) => {
+            ev.preventDefault();
+            gn.title = document.getElementById('mobEditNoteTitle').value.trim();
+            gn.body = document.getElementById('mobEditNoteBody').value.trim();
+            gn.updatedAt = new Date().toISOString();
+            queueMutation('generalNotes', gn);
+            saveLocal();
+            closeModal();
+            render();
+            showToast('Not güncellendi ve masaüstüne eşitlendi!');
+          };
+        }
+        const delBtn = document.getElementById('btnMobDelNote');
+        if (delBtn) {
+          delBtn.onclick = () => {
+            mState.data.generalNotes = (mState.data.generalNotes || []).filter((x) => x.id !== id);
+            queueMutation('deletedIds', id);
+            saveLocal();
+            closeModal();
+            render();
+            showToast('Not silindi.');
+          };
+        }
+      };
+    });
+
+    const btnRec = document.getElementById('btnToggleAudioRec');
+    if (btnRec) btnRec.onclick = toggleAudioRecording;
+
+    const btnNotify = document.getElementById('btnEnableMobNotify');
+    if (btnNotify) {
+      btnNotify.onclick = async () => {
+        const alerts = computeReminders();
+        const summaryText = alerts.length > 0
+          ? `${alerts.length} aktif hatırlatmanız var: ${alerts[0].title}`
+          : 'Tüm biyolojik takvim ve kovan uyarıları takip ediliyor.';
+
+        const activateInAppAlerts = (reasonHtml) => {
+          localStorage.setItem('aricilik_inapp_alerts', '1');
+          if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+          openModal(
+            '🔔 Uygulama İçi Uyarılar Aktif',
+            `<div class="m-alert success">
+               <h4>Uygulama İçi Hatırlatma Açıldı</h4>
+               <p>${esc(summaryText)}</p>
+             </div>
+             ${reasonHtml}
+             <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnCloseNotifyInfo" style="margin-top:10px;">Tamam</button>`
+          );
+          const closeInfo = document.getElementById('btnCloseNotifyInfo');
+          if (closeInfo) closeInfo.onclick = closeModal;
+        };
+
+        try {
+          if (!('Notification' in window)) {
+            activateInAppAlerts(
+              `<p class="m-sub" style="margin-top:8px;">Tarayıcınız yerel ağ (<code>http://</code>) adreslerinde sistem bildirimini desteklemiyor. Uygulama içi kırmızı uyarı rozeti ve titreşimli hatırlatmalar aktif edildi.</p>`
+            );
+            return;
+          }
+
+          const perm = Notification.permission === 'granted'
+            ? 'granted'
+            : await Notification.requestPermission();
+
+          if (perm === 'granted') {
+            const resNotif = await showSystemAlertNotification('🐝 Arıcılık Asistanım — Kritik Uyarı', summaryText);
+            if (resNotif.ok) {
+              playAlertBeep();
+              showToast('🔔 Bildirim telefon ekranına gönderildi!');
+            } else {
+              activateInAppAlerts(
+                `<p class="m-sub" style="margin-top:8px;">Durum: Güvenli Bağlantı = <b>${window.isSecureContext ? 'Açık' : 'Kapalı'}</b> · İzin = <b>${esc(Notification.permission)}</b> (${esc(resNotif.reason || 'SW hazır değil')}).</p>`
+              );
+            }
+          } else if (perm === 'denied') {
+            activateInAppAlerts(
+              `<p class="m-sub" style="margin-top:8px;">Android Chrome güvenlik kuralı gereği <b>http://192.168.x.x</b> gibi şifresiz yerel ağ adreslerinde sistem bildirim iznini otomatik engeller. Uygulama içi uyarı rozeti aktif edildi.</p>
+               <p class="m-sub" style="margin-top:6px;">İsterseniz Chrome'da <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> ayarına <code>${esc(window.location.origin)}</code> ekleyerek sistem bildirimini de açabilirsiniz.</p>`
+            );
+          } else {
+            showToast('Bildirim izni onaylanmadı, tekrar deneyebilirsiniz.');
+          }
+        } catch (_err) {
+          activateInAppAlerts(
+            `<p class="m-sub" style="margin-top:8px;">Yerel ağ bağlantısında sistem bildirimi engellendi; uygulama içi uyarılar aktif edildi.</p>`
+          );
+        }
+      };
+    }
+
+    const btnDoSync = document.getElementById('btnDoSync');
+    if (btnDoSync) {
+      btnDoSync.onclick = () => {
+        const inp = document.getElementById('mobServerUrlInput');
+        if (inp && inp.value.trim()) {
+          mState.serverUrl = inp.value.trim();
+          localStorage.setItem(SERVER_URL_KEY, mState.serverUrl);
+        }
+        syncWithDesktop(false);
+      };
+    }
+
+    const btnBannerInstall = document.getElementById('btnBannerInstall');
+    if (btnBannerInstall) btnBannerInstall.onclick = triggerInstallOrGuide;
+
+    const btnSyncTabInstall = document.getElementById('btnSyncTabInstall');
+    if (btnSyncTabInstall) btnSyncTabInstall.onclick = triggerInstallOrGuide;
+
+    const btnDismissInstallBanner = document.getElementById('btnDismissInstallBanner');
+    if (btnDismissInstallBanner) {
+      btnDismissInstallBanner.onclick = () => {
+        mState.installDismissed = true;
+        localStorage.setItem('aricilik_install_dismissed', '1');
+        render();
+      };
+    }
+
+    const btnMobCalPrev = document.getElementById('btnMobCalPrev');
+    if (btnMobCalPrev) {
+      btnMobCalPrev.onclick = () => {
+        if (mState.calMonth === 0) { mState.calMonth = 11; mState.calYear -= 1; }
+        else mState.calMonth -= 1;
+        render();
+      };
+    }
+    const btnMobCalNext = document.getElementById('btnMobCalNext');
+    if (btnMobCalNext) {
+      btnMobCalNext.onclick = () => {
+        if (mState.calMonth === 11) { mState.calMonth = 0; mState.calYear += 1; }
+        else mState.calMonth += 1;
+        render();
+      };
+    }
+    document.querySelectorAll('[data-mcal-month]').forEach((el) => {
+      el.onclick = () => {
+        mState.calMonth = Number(el.getAttribute('data-mcal-month'));
+        render();
+      };
+    });
+    document.querySelectorAll('[data-mcal-day]').forEach((el) => {
+      el.onclick = () => {
+        const iso = el.getAttribute('data-mcal-day');
+        if (iso) openMobCalendarDayModal(iso);
+      };
+    });
+    document.querySelectorAll('[data-mdel-calevent]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute('data-mdel-calevent');
+        mState.data.calendarEvents = (mState.data.calendarEvents || []).filter((e) => e.id !== id);
+        saveLocal();
+        pushChange({ calendarEvents: mState.data.calendarEvents });
+        render();
+        showToast('Takvim kaydı silindi.');
+      };
+    });
+
+    const btnExportMobJson = document.getElementById('btnExportMobJson');
+    if (btnExportMobJson) {
+      btnExportMobJson.onclick = () => {
+        const blob = new Blob([JSON.stringify(mState.data, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `aricilik-mobil-${todayIso()}.json`;
+        a.click();
+      };
+    }
+  }
+
+  function render() {
+    applyMobileTheme();
+    updateHeaderBadges();
+    document.querySelectorAll('[data-mtab]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-mtab') === mState.tab);
+    });
+    const c = document.getElementById('mContent');
+    try {
+      if (mState.tab === 'hives') c.innerHTML = renderHivesTab();
+      else if (mState.tab === 'calendar') c.innerHTML = renderCalendarTab();
+      else if (mState.tab === 'analyze') c.innerHTML = renderAnalyzeTab();
+      else if (mState.tab === 'qr') c.innerHTML = renderQrTab();
+      else if (mState.tab === 'voice') c.innerHTML = renderVoiceTab();
+      else if (mState.tab === 'notes') c.innerHTML = renderNotesTab();
+      else if (mState.tab === 'alerts') c.innerHTML = renderAlertsTab();
+      else if (mState.tab === 'location') c.innerHTML = renderLocationTab();
+      else if (mState.tab === 'sync') c.innerHTML = renderSyncTab();
+      bindEvents();
+    } catch (mobErr) {
+      console.error('Mobile render error:', mobErr);
+      if (c) {
+        c.innerHTML = `<div class="m-card"><div class="m-alert danger"><h4>⚠️ Ekran Yüklenemedi</h4><p>${esc(mobErr && mobErr.message ? mobErr.message : String(mobErr))}</p></div><button type="button" class="m-btn m-btn-primary m-btn-block" id="btnMobErrReset">🏠 Kovanlara Dön</button></div>`;
+        const rBtn = document.getElementById('btnMobErrReset');
+        if (rBtn) rBtn.onclick = () => { mState.tab = 'hives'; render(); };
+      }
+    }
+  }
+
+  async function init() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'OPEN_TAB') {
+          mState.tab = event.data.tab || 'alerts';
+          render();
+        }
+      });
+    }
+    loadLocal();
+    const params = new URLSearchParams(window.location.search);
+    const hiveParam = params.get('hive');
+    if (hiveParam) mState.selectedHiveId = hiveParam;
+    const tabParam = params.get('tab');
+    if (tabParam) mState.tab = tabParam;
+
+    document.querySelectorAll('[data-mtab]').forEach((b) => {
+      b.onclick = () => {
+        stopQrCamera();
+        const nextTab = b.getAttribute('data-mtab');
+        mState.tab = nextTab;
+        render();
+        if (nextTab === 'voice') startVoiceCommand();
+      };
+    });
+
+    document.getElementById('mModalClose').onclick = closeModal;
+    document.getElementById('mModalBackdrop').onclick = (e) => {
+      if (e.target.id === 'mModalBackdrop') closeModal();
+    };
+    document.getElementById('btnTopSync').onclick = () => syncWithDesktop(false);
+    document.getElementById('btnTopVoice').onclick = startVoiceCommand;
+    const btnTopTheme = document.getElementById('btnTopTheme');
+    if (btnTopTheme) btnTopTheme.onclick = openMobThemeModal;
+    const btnTopInstall = document.getElementById('btnTopInstall');
+    if (btnTopInstall) btnTopInstall.onclick = triggerInstallOrGuide;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      mState.deferredInstallPrompt = e;
+      render();
+    });
+    window.addEventListener('appinstalled', () => {
+      mState.deferredInstallPrompt = null;
+      showToast('Uygulama ana ekrana kuruldu!');
+      render();
+    });
+
+    window.addEventListener('online', () => {
+      updateHeaderBadges();
+      syncWithDesktop(true);
+    });
+    window.addEventListener('offline', updateHeaderBadges);
+
+  function playAlertBeep() {
+    try {
+      const pref = mState.themePref || loadThemePref();
+      if (pref.alertBeep === false) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      const playTone = (freq, start, dur) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur);
+      };
+      playTone(880, now, 0.12);
+      playTone(1175, now + 0.14, 0.16);
+    } catch (_e) {}
+  }
+
+  async function showSystemAlertNotification(title, bodyText) {
+    if ('serviceWorker' in navigator) {
+      try {
+        let reg = await navigator.serviceWorker.getRegistration('/');
+        if (!reg) reg = await navigator.serviceWorker.register('/sw.js');
+        const readyReg = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((_, rej) => setTimeout(() => rej(new Error('SW zaman aşımı (Güvenli kaynak izni gerekli)')), 2200))
+        ]);
+        const targetReg = readyReg || reg;
+        if (targetReg && targetReg.showNotification) {
+          await targetReg.showNotification(title, {
+            body: bodyText,
+            icon: '/icon-192.png',
+            badge: '/icon-192.png',
+            tag: 'aricilik-uyari',
+            renotify: true,
+            requireInteraction: true,
+            vibrate: [200, 100, 200],
+            silent: false,
+            data: { tab: 'alerts' }
+          });
+          return { ok: true };
+        }
+      } catch (swE) {
+        try {
+          const n = new Notification(title, { body: bodyText });
+          n.onclick = () => { window.focus(); mState.tab = 'alerts'; render(); };
+          return { ok: true };
+        } catch (_nE) {
+          return { ok: false, reason: swE && swE.message ? swE.message : 'Service Worker hazır değil' };
+        }
+      }
+    }
+    try {
+      const n = new Notification(title, { body: bodyText });
+      n.onclick = () => { window.focus(); mState.tab = 'alerts'; render(); };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: e && e.message ? e.message : 'Bildirim engellendi' };
+    }
+  }
+
+  async function checkAndSendPhoneHomeAlerts() {
+    try {
+      const dismissed = getDismissedAlertSet();
+      const alerts = computeReminders().filter((a) => !dismissed.has(a.title) && (a.level === 'danger' || a.level === 'amber'));
+      if (alerts.length === 0) return;
+      const todayKey = `aricilik_mob_sent_${todayIso()}`;
+      let sentList = [];
+      try { sentList = JSON.parse(localStorage.getItem(todayKey) || '[]'); } catch (_e) { sentList = []; }
+      // Tüm uyarıları aynı anda yığma; en öncelikli sıradaki 1 uyarıyı gönder
+      const prioritized = [...alerts].sort((a, b) => (a.level === 'danger' ? -1 : 1) - (b.level === 'danger' ? -1 : 1));
+      const nextAlert = prioritized.find((a) => !sentList.includes(a.title));
+      if (!nextAlert) return;
+      playAlertBeep();
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const resNotif = await showSystemAlertNotification(nextAlert.title, nextAlert.text || 'Detaylar için Uyarılar ekranını açın.');
+      if (resNotif.ok) {
+        sentList.push(nextAlert.title);
+        localStorage.setItem(todayKey, JSON.stringify(sentList));
+      }
+    } catch (_e) {}
+  }
+
+  async function fetchMobileWeatherForAlerts() {
+    try {
+      if (!navigator.onLine) return;
+      const s = (mState.data && mState.data.settings) || {};
+      const lat = Number(s.lat || 41.08);
+      const lon = Number(s.lon || 28.25);
+      const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Europe%2FIstanbul&forecast_days=4`;
+      const r = await fetch(u);
+      const j = await r.json();
+      if (j && j.daily && Array.isArray(j.daily.time)) {
+        mState.weatherDaily = j.daily.time.map((dt, idx) => ({
+          date: dt,
+          tempMax: j.daily.temperature_2m_max[idx],
+          tempMin: j.daily.temperature_2m_min[idx],
+          precipMm: j.daily.precipitation_sum[idx],
+          windMaxKmh: j.daily.wind_speed_10m_max[idx]
+        }));
+        updateHeaderBadges();
+        if (mState.tab === 'alerts') render();
+      }
+    } catch (_e) {}
+  }
+
+    render();
+    await syncWithDesktop(true);
+    await fetchMobileWeatherForAlerts();
+    checkAndSendPhoneHomeAlerts();
+    const tokenParam = params.get('t');
+    const activeToken = mState.data && mState.data.settings && mState.data.settings.qrToken;
+    if (tokenParam && activeToken && tokenParam !== activeToken) {
+      showToast('Uyarı: Bu QR kod başka bir bilgisayara veya yenilenmiş eski bir koda ait.');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

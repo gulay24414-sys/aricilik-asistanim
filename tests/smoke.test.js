@@ -1,0 +1,242 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { execFileSync } = require('child_process');
+
+const rootDir = path.resolve(__dirname, '..');
+
+function collectJsFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectJsFiles(full));
+    else if (entry.name.endsWith('.js')) out.push(full);
+  }
+  return out;
+}
+
+function testSyntax() {
+  const files = [
+    path.join(rootDir, 'main.js'),
+    path.join(rootDir, 'preload.js'),
+    ...collectJsFiles(path.join(rootDir, 'src'))
+  ];
+  for (const f of files) {
+    execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' });
+  }
+  console.log(`PASS syntax check (${files.length} files)`);
+}
+
+function testSharedUtils() {
+  const U = require(path.join(rootDir, 'src', 'shared', 'utils.js'));
+  assert.strictEqual(U.formatDateTr('2026-12-15'), '15.12.2026');
+  assert.strictEqual(U.formatDateTr(''), '—');
+  assert.strictEqual(U.addDaysIso('2026-12-15', 16), '2026-12-31');
+  assert.strictEqual(U.addDaysIso('2026-12-30', 3), '2027-01-02');
+  assert.strictEqual(U.escapeHtml('<script>"x"</script>'), '&lt;script&gt;&quot;x&quot;&lt;/script&gt;');
+  const today = U.todayIso();
+  assert.strictEqual(U.daysBetween(today), 0);
+  assert.strictEqual(U.daysFromToday(today), 0);
+  assert.strictEqual(U.daysFromToday(U.addDaysIso(today, 2)), 2);
+  assert.strictEqual(U.daysBetween(U.addDaysIso(today, -2)), 2);
+  console.log('PASS shared utils unit tests');
+}
+
+function createDomSandbox(extra = {}) {
+  const els = {};
+  const makeEl = (id, attrs = {}) => {
+    if (id && els[id]) return els[id];
+    const o = {
+      id: id || '',
+      style: { setProperty() {}, removeProperty() {} },
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      _attrs: { ...attrs },
+      getAttribute(k) { return this._attrs[k] || ''; },
+      setAttribute(k, v) { this._attrs[k] = String(v); },
+      removeAttribute(k) { delete this._attrs[k]; },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener() {},
+      _innerHTML: '',
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) { this._innerHTML = String(v || ''); },
+      textContent: '',
+      value: '',
+      checked: false,
+      disabled: false,
+      getContext: () => ({ fillRect() {}, beginPath() {}, arc() {}, fill() {}, stroke() {}, fillText() {} }),
+      toDataURL: () => ''
+    };
+    if (id) els[id] = o;
+    return o;
+  };
+  const docListeners = {};
+  const winListeners = {};
+  const sandbox = {
+    window: null,
+    document: {
+      getElementById: (id) => makeEl(id),
+      querySelectorAll: () => [],
+      querySelector: () => makeEl(),
+      documentElement: makeEl('__html'),
+      body: makeEl('__body'),
+      addEventListener: (e, fn) => { docListeners[e] = fn; },
+      createElement: () => makeEl()
+    },
+    localStorage: {
+      _map: new Map(),
+      getItem(k) { return this._map.has(k) ? this._map.get(k) : null; },
+      setItem(k, v) { this._map.set(k, String(v)); },
+      removeItem(k) { this._map.delete(k); }
+    },
+    navigator: { onLine: true, userAgent: 'node-test' },
+    location: { search: '', origin: 'http://127.0.0.1:47820' },
+    URLSearchParams,
+    Notification: undefined,
+    AudioContext: undefined,
+    matchMedia: () => ({ matches: false }),
+    FormData: function () {
+      return {
+        get: (k) => (k === 'hiveId' ? 'k1' : k === 'eventType' ? 'Kovan bölündü' : k === 'date' ? '2026-12-15' : 'egg')
+      };
+    },
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+    console,
+    addEventListener: (e, fn) => { winListeners[e] = fn; },
+    ...extra
+  };
+  sandbox.window = sandbox;
+  return { sandbox, els, makeEl, docListeners };
+}
+
+async function testDesktopApp() {
+  let savedData = null;
+  const U = require(path.join(rootDir, 'src', 'shared', 'utils.js'));
+  const today = U.todayIso();
+  const sampleData = {
+    settings: {
+      apiaryName: 'Test Arılık',
+      region: 'marmara',
+      locationName: 'Silivri',
+      lat: 41.08,
+      lon: 28.25,
+      inspectionIntervalDays: 10
+    },
+    hives: [
+      { id: 'k1', name: 'Kovan #1', status: 'Aktif', stories: 1, broodBoxFrames: 6, broodBoxLayout: ['yavrulu'], queenYear: 2025, race: 'Anadolu', lastInspection: today }
+    ],
+    inspections: [],
+    feedings: [],
+    harvests: [],
+    finances: [],
+    tasks: [],
+    varroaLogs: [],
+    queenEvents: [],
+    calendarEvents: [
+      { id: 'c1', date: U.addDaysIso(today, 2), type: 'reminder', notify: true, title: '2 Gün Sonra İş', text: 'Test' },
+      { id: 'c2', date: U.addDaysIso(today, -3), type: 'reminder', notify: true, title: 'Geçmiş İş', text: 'Silinmeli' },
+      { id: 'c3', autoKey: 'wx-frost-test', date: today, type: 'reminder', notify: true, title: 'Otomatik Don', text: 'Tekrarlanmamalı' }
+    ],
+    voiceNotes: [],
+    generalNotes: [],
+    apiaryLocations: [{ id: 'loc-silivri', name: 'Silivri', lat: 41.08, lon: 28.25, flora: 'Kanola, Ayçiçeği', yearlyYields: [] }]
+  };
+
+  const { sandbox, els, makeEl, docListeners } = createDomSandbox({
+    apiaryBridge: {
+      loadData: async () => JSON.parse(JSON.stringify(sampleData)),
+      saveData: async (d) => { savedData = d; return { ok: true }; },
+      getAppInfo: async () => ({ version: '1.6.0' }),
+      getMobileInfo: async () => ({ ok: false }),
+      setBadgeCount: async () => ({ ok: true })
+    }
+  });
+
+  const scripts = ['shared/utils.js', 'qr.js', 'knowledge.js', 'scenes.js', 'features.js', 'featuresExtra.js', 'musicEngine.js', 'modules/alertsCalendar.js', 'modules/colonyGuide.js', 'app.js'];
+  for (const rel of scripts) {
+    vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', rel), 'utf8'), sandbox, { filename: rel });
+  }
+
+  assert.strictEqual(typeof docListeners.DOMContentLoaded, 'function');
+  await docListeners.DOMContentLoaded();
+  await new Promise((r) => setTimeout(r, 80));
+
+  const main = makeEl('mainContent');
+  assert.ok(main.innerHTML.length > 100, 'Dashboard should render non-empty HTML');
+
+  // Verify expired calendarEvents were cleaned up automatically
+  assert.ok(!savedData || savedData.calendarEvents.every((c) => c.id !== 'c2'), 'Expired calendar reminders must be auto-deleted');
+
+  // Test 3-5-8 form submission
+  const qForm = makeEl('queenEventLogForm');
+  assert.strictEqual(typeof qForm.onsubmit, 'function', 'queenEventLogForm.onsubmit must be bound');
+  await qForm.onsubmit({ preventDefault() {} });
+  assert.ok(savedData && savedData.queenEvents.length === 1, '3-5-8 submit must add queenEvent');
+  assert.ok(savedData.calendarEvents.some((c) => String(c.autoKey || '').startsWith('qe-emerge-')), '3-5-8 submit must add emerge event to calendar');
+  assert.strictEqual(makeEl('modalTitle').textContent, '🔔 3-5-8 Takibi Başlatıldı');
+
+  // Test computeBiologicalReminders deduplication & 2-day rule
+  const bio = sandbox.APIARY_EXTRA.computeBiologicalReminders(savedData, [{ date: today, tempMin: 10 }, { date: U.addDaysIso(today, 1), tempMin: 0, precipMm: 0, windMaxKmh: 10 }]);
+  assert.ok(bio.some((b) => b.title.includes('2 Gün Sonra İş')), '2-day calendar reminder should be active');
+  assert.ok(!bio.some((b) => b.title.includes('Geçmiş İş')), 'Expired reminder must not appear');
+  assert.ok(!bio.some((b) => b.title.includes('Otomatik Don')), 'autoKey calendar entry must not duplicate in reminders');
+
+  // Test extracted modules directly
+  assert.strictEqual(typeof sandbox.APIARY_ALERTS_CALENDAR, 'object', 'APIARY_ALERTS_CALENDAR must be loaded');
+  assert.strictEqual(typeof sandbox.APIARY_COLONY_GUIDE, 'object', 'APIARY_COLONY_GUIDE must be loaded');
+  assert.strictEqual(sandbox.APIARY_COLONY_GUIDE.getQueenColor(2026).name, 'Beyaz');
+  const diseasesHtml = sandbox.APIARY_COLONY_GUIDE.renderDiseases({ selectedDiseaseSymptoms: [], diseaseSearch: '', data: savedData }, sandbox.BEEKEEPING_KNOWLEDGE);
+  assert.ok(diseasesHtml.includes('Varroa'), 'renderDiseases module output should include Varroa');
+  const guideHtml = sandbox.APIARY_COLONY_GUIDE.renderGuideSection({ guideSearch: '' }, sandbox.BEEKEEPING_KNOWLEDGE, sandbox.APIARY_FEATURES, 'basics');
+  assert.ok(guideHtml.includes('Langstroth'), 'renderGuideSection module output should include Langstroth');
+
+  console.log('PASS desktop app init, extracted modules, 3-5-8 submit, and reminder rules');
+}
+
+async function testMobileApp() {
+  const U = require(path.join(rootDir, 'src', 'shared', 'utils.js'));
+  const today = U.todayIso();
+  const { sandbox, makeEl, docListeners } = createDomSandbox({
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        data: {
+          settings: { apiaryName: 'Mobil Test' },
+          hives: [{ id: 'k1', name: 'Kovan #1', status: 'Aktif', stories: 1, broodBoxFrames: 5 }],
+          calendarEvents: [{ id: 'm1', date: U.addDaysIso(today, 2), type: 'reminder', notify: true, title: 'Mobil Hatırlatma' }],
+          queenEvents: [],
+          varroaLogs: [],
+          feedings: [],
+          generalNotes: [],
+          voiceNotes: []
+        }
+      })
+    })
+  });
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'shared', 'utils.js'), 'utf8'), sandbox, { filename: 'shared/utils.js' });
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'mobile.js'), 'utf8'), sandbox, { filename: 'mobile/mobile.js' });
+  assert.strictEqual(typeof docListeners.DOMContentLoaded, 'function');
+  await docListeners.DOMContentLoaded();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
+  console.log('PASS mobile app init & render');
+}
+
+(async () => {
+  testSyntax();
+  testSharedUtils();
+  await testDesktopApp();
+  await testMobileApp();
+  console.log('ALL_TESTS_PASSED');
+  process.exit(0);
+})().catch((err) => {
+  console.error('TEST_FAILED:', err && err.stack ? err.stack : err);
+  process.exit(1);
+});
