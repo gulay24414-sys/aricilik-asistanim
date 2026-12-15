@@ -3011,8 +3011,12 @@
     const urlCloudCfg = CS.parseCloudConfigFromUrl
       ? CS.parseCloudConfigFromUrl(window.location ? window.location.search : '', window.location ? window.location.hash : '')
       : null;
-    if (urlCloudCfg && urlCloudCfg.supabaseUrl && urlCloudCfg.supabaseAnonKey) {
-      saveCloudCfg(urlCloudCfg);
+    if (urlCloudCfg && urlCloudCfg.syncCode) {
+      saveCloudCfg({
+        syncCode: urlCloudCfg.syncCode,
+        supabaseUrl: urlCloudCfg.supabaseUrl || CS.DEFAULT_SUPABASE_URL || '',
+        supabaseAnonKey: urlCloudCfg.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || ''
+      });
       try {
         if (window.history && window.history.replaceState && window.location.hash) {
           window.history.replaceState(null, '', window.location.pathname + window.location.search);

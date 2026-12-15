@@ -79,11 +79,14 @@
 
   function buildCloudMobileLink(cfg) {
     if (!cfg || !cfg.syncCode) return CLOUD_MOBILE_BASE_URL;
-    const payload = {
-      c: String(cfg.syncCode).trim(),
-      u: normalizeBaseUrl(cfg.supabaseUrl || ''),
-      k: String(cfg.supabaseAnonKey || '').trim()
-    };
+    const code = String(cfg.syncCode).trim();
+    const u = normalizeBaseUrl(cfg.supabaseUrl || '');
+    const k = String(cfg.supabaseAnonKey || '').trim();
+    // Varsayılan Supabase projesi kullanılıyorsa QR kodunu kısa ve kolay okunur tut
+    if ((!u || u === DEFAULT_SUPABASE_URL) && (!k || k === DEFAULT_SUPABASE_ANON_KEY)) {
+      return `${CLOUD_MOBILE_BASE_URL}?cloud=${encodeURIComponent(code)}`;
+    }
+    const payload = { c: code, u, k };
     let encoded = '';
     try {
       encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
@@ -91,8 +94,8 @@
       encoded = '';
     }
     return encoded
-      ? `${CLOUD_MOBILE_BASE_URL}?cloud=${encodeURIComponent(payload.c)}#cfg=${encodeURIComponent(encoded)}`
-      : `${CLOUD_MOBILE_BASE_URL}?cloud=${encodeURIComponent(payload.c)}`;
+      ? `${CLOUD_MOBILE_BASE_URL}?cloud=${encodeURIComponent(code)}#cfg=${encodeURIComponent(encoded)}`
+      : `${CLOUD_MOBILE_BASE_URL}?cloud=${encodeURIComponent(code)}`;
   }
 
   function parseCloudConfigFromUrl(searchStr, hashStr) {

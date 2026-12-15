@@ -46,6 +46,8 @@ function testSharedUtils() {
 
   assert.strictEqual(CS.isConfigured({ supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'key', syncCode: 'c1' }), true);
   assert.strictEqual(CS.isConfigured({ supabaseUrl: '', supabaseAnonKey: 'key', syncCode: 'c1' }), false);
+  const shortLink = CS.buildCloudMobileLink({ supabaseUrl: CS.DEFAULT_SUPABASE_URL, supabaseAnonKey: CS.DEFAULT_SUPABASE_ANON_KEY, syncCode: 'arilik1' });
+  assert.strictEqual(shortLink, `${CS.CLOUD_MOBILE_BASE_URL}?cloud=arilik1`);
   const link = CS.buildCloudMobileLink({ supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'mykey', syncCode: 'arilik1' });
   const parsed = CS.parseCloudConfigFromUrl(link.split('?')[1].split('#')[0], '#' + link.split('#')[1]);
   assert.deepStrictEqual(parsed, { syncCode: 'arilik1', supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'mykey' });

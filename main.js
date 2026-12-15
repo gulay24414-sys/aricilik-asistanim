@@ -831,7 +831,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('updater:install', () => {
-    if (autoUpdater) autoUpdater.quitAndInstall();
+    if (autoUpdater) autoUpdater.quitAndInstall(true, true);
   });
 
   let ytWindow = null;
