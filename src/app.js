@@ -7,6 +7,7 @@
   const U = window.ARICILIK_UTILS || {};
   const AC = window.APIARY_ALERTS_CALENDAR || {};
   const CG = window.APIARY_COLONY_GUIDE || {};
+  const CS = window.ARICILIK_CLOUD_SYNC || {};
 
   const FRAME_TYPES = [
     { id: 'yavrulu', label: 'Yavrulu', short: 'YAV' },
@@ -363,11 +364,28 @@
     showToast._timer = setTimeout(() => el.classList.remove('show'), 2600);
   }
 
+  function getDesktopCloudCfg() {
+    const s = (state.data && state.data.settings) || {};
+    return {
+      supabaseUrl: s.supabaseUrl || '',
+      supabaseAnonKey: s.supabaseAnonKey || '',
+      syncCode: s.cloudSyncCode || s.qrToken || ''
+    };
+  }
+
+  let _cloudPushTimer = null;
   async function persistData() {
     if (window.apiaryBridge) {
       await window.apiaryBridge.saveData(state.data);
     } else {
       localStorage.setItem('aricilik_data', JSON.stringify(state.data));
+    }
+    const cfg = getDesktopCloudCfg();
+    if (CS.isConfigured && CS.isConfigured(cfg) && CS.pushToSupabase) {
+      clearTimeout(_cloudPushTimer);
+      _cloudPushTimer = setTimeout(() => {
+        CS.pushToSupabase(cfg, state.data).catch(() => {});
+      }, 600);
     }
   }
 
@@ -5272,6 +5290,82 @@
         const dists = K.DISTRICTS_BY_CITY[c] || ['Merkez'];
         state.data.settings.district = dists[0];
         render();
+      };
+    }
+
+    const btnSaveCloudSync = document.getElementById('btnSaveCloudSync');
+    if (btnSaveCloudSync) {
+      btnSaveCloudSync.onclick = async () => {
+        state.data.settings.supabaseUrl = (document.getElementById('setSupabaseUrl') || {}).value?.trim() || '';
+        state.data.settings.supabaseAnonKey = (document.getElementById('setSupabaseAnonKey') || {}).value?.trim() || '';
+        state.data.settings.cloudSyncCode = (document.getElementById('setCloudSyncCode') || {}).value?.trim() || ensureQrToken();
+        await persistData();
+        const cfg = getDesktopCloudCfg();
+        if (CS.isConfigured && CS.isConfigured(cfg)) {
+          const r = await CS.pushToSupabase(cfg, state.data);
+          showToast(r.ok ? '☁️ Bulut ayarları kaydedildi ve veriler eşitlendi!' : `☁️ Bağlantı hatası: ${r.error}`);
+        } else {
+          showToast('Bulut ayarları kaydedildi (URL, Anahtar ve Kod doldurulunca aktif olur).');
+        }
+        render();
+      };
+    }
+    const btnPushCloudNow = document.getElementById('btnPushCloudNow');
+    if (btnPushCloudNow) {
+      btnPushCloudNow.onclick = async () => {
+        const cfg = getDesktopCloudCfg();
+        if (!CS.isConfigured || !CS.isConfigured(cfg)) {
+          showToast('Önce Supabase URL, Anon Key ve Eşitleme Kodunu kaydedin.');
+          return;
+        }
+        const r = await CS.pushToSupabase(cfg, state.data);
+        showToast(r.ok ? '⬆️ Veriler buluta başarıyla gönderildi!' : `Bulut hatası: ${r.error}`);
+      };
+    }
+    const btnPullCloudNow = document.getElementById('btnPullCloudNow');
+    if (btnPullCloudNow) {
+      btnPullCloudNow.onclick = async () => {
+        const cfg = getDesktopCloudCfg();
+        if (!CS.isConfigured || !CS.isConfigured(cfg)) {
+          showToast('Önce Supabase URL, Anon Key ve Eşitleme Kodunu kaydedin.');
+          return;
+        }
+        const r = await CS.pullFromSupabase(cfg);
+        if (r.ok && r.data && typeof r.data === 'object') {
+          state.data = r.data;
+          await persistData();
+          render();
+          showToast('⬇️ Güncel veriler buluttan alındı!');
+        } else if (r.ok && r.empty) {
+          showToast('Bulutta henüz kayıtlı veri yok; önce Buluta Gönder yapın.');
+        } else {
+          showToast(`Bulut hatası: ${r.error || 'Veri alınamadı'}`);
+        }
+      };
+    }
+    const btnShowCloudQr = document.getElementById('btnShowCloudQr');
+    if (btnShowCloudQr) {
+      btnShowCloudQr.onclick = () => {
+        const cfg = getDesktopCloudCfg();
+        if (!cfg.syncCode) cfg.syncCode = ensureQrToken();
+        const cloudUrl = CS.buildCloudMobileLink ? CS.buildCloudMobileLink(cfg) : 'https://gulay24414-sys.github.io/aricilik-asistanim/';
+        const qrSvg = window.QRCode && typeof window.QRCode.toSvg === 'function' ? window.QRCode.toSvg(cloudUrl, 220) : '';
+        openModal('📱 HTTPS Telefon Uygulaması & Bulut QR', `
+          <p style="font-size:13px; margin:0 0 10px;">Telefonunuzun kamerasıyla bu QR kodu okutun. Bilgisayar kapalıyken bile çalışan <strong>HTTPS</strong> sürümü açılacaktır:</p>
+          <div style="text-align:center; padding:12px; background:#fff; border-radius:12px; margin-bottom:10px;">${qrSvg}</div>
+          <div style="font-size:11.5px; word-break:break-all; background:var(--surface-alt); padding:8px; border-radius:8px; border:1px solid var(--border);">${escapeHtml(cloudUrl)}</div>
+        `);
+      };
+    }
+    const btnCopySupabaseSql = document.getElementById('btnCopySupabaseSql');
+    if (btnCopySupabaseSql) {
+      btnCopySupabaseSql.onclick = () => {
+        const sql = `create table if not exists apiary_sync (\n  sync_code text primary key,\n  data jsonb not null,\n  updated_at timestamptz default now()\n);\nalter table apiary_sync disable row level security;`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(sql).then(() => showToast('📋 Supabase SQL kodu panoya kopyalandı!')).catch(() => {});
+        } else {
+          openModal('📋 Supabase Tablo SQL', `<pre style="white-space:pre-wrap; font-size:12px;">${escapeHtml(sql)}</pre>`);
+        }
       };
     }
 

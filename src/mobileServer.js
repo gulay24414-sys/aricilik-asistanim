@@ -136,6 +136,7 @@ function createMobileServer({ getData, saveData, mergeWithDefaults, onDataUpdate
   const assetsDir = path.join(rootDir, 'assets');
   const qrFile = path.join(rootDir, 'src', 'qr.js');
   const utilsFile = path.join(rootDir, 'src', 'shared', 'utils.js');
+  const cloudSyncFile = path.join(rootDir, 'src', 'shared', 'cloudSync.js');
 
   function sendJson(res, status, obj) {
     const body = JSON.stringify(obj);
@@ -279,13 +280,15 @@ function createMobileServer({ getData, saveData, mergeWithDefaults, onDataUpdate
         const cssRaw = fs.readFileSync(path.join(mobileDir, 'mobile.css'), 'utf8');
         const qrRaw = fs.readFileSync(qrFile, 'utf8');
         const utilsRaw = fs.existsSync(utilsFile) ? fs.readFileSync(utilsFile, 'utf8') : '';
+        const cloudRaw = fs.existsSync(cloudSyncFile) ? fs.readFileSync(cloudSyncFile, 'utf8') : '';
         const jsRaw = fs.readFileSync(path.join(mobileDir, 'mobile.js'), 'utf8');
         const dataSnap = JSON.stringify(mergeWithDefaults(getData())).replace(/<\/script/gi, '<\\/script');
         const bundle = htmlRaw
-          .replace('<link rel="stylesheet" href="/mobile.css" />', `<style>${cssRaw}</style>`)
-          .replace('<script src="/utils.js"></script>', `<script>${utilsRaw}</script>`)
-          .replace('<script src="/qr.js"></script>', `<script>window.__OFFLINE_SNAPSHOT__=${dataSnap};</script><script>${qrRaw}</script>`)
-          .replace('<script src="/mobile.js"></script>', `<script>${jsRaw}</script>`);
+          .replace('<link rel="stylesheet" href="./mobile.css" />', `<style>${cssRaw}</style>`)
+          .replace('<script src="./utils.js"></script>', `<script>${utilsRaw}</script>`)
+          .replace('<script src="./cloudSync.js"></script>', `<script>${cloudRaw}</script>`)
+          .replace('<script src="./qr.js"></script>', `<script>window.__OFFLINE_SNAPSHOT__=${dataSnap};</script><script>${qrRaw}</script>`)
+          .replace('<script src="./mobile.js"></script>', `<script>${jsRaw}</script>`);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Disposition': 'attachment; filename="aricilik-cevrimdisi.html"',
@@ -299,6 +302,7 @@ function createMobileServer({ getData, saveData, mergeWithDefaults, onDataUpdate
     }
 
     if (pathname === '/utils.js') return serveFile(res, utilsFile);
+    if (pathname === '/cloudSync.js') return serveFile(res, cloudSyncFile);
     if (pathname === '/qr.js') return serveFile(res, qrFile);
     if (pathname === '/apple-touch-icon.png') {
       return serveFile(res, path.join(assetsDir, 'icon-192.png'));

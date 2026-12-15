@@ -1,9 +1,33 @@
 (function () {
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
+  const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
   const QUEUE_KEY = 'aricilik_mobile_queue';
   const SERVER_URL_KEY = 'aricilik_mobile_server_url';
   const THEME_PREF_KEY = 'aricilik_mobile_theme_pref';
+  const CLOUD_CFG_KEY = 'aricilik_cloud_cfg';
+
+  function loadCloudCfg() {
+    try {
+      const raw = localStorage.getItem(CLOUD_CFG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (CS.isConfigured && CS.isConfigured(parsed)) return parsed;
+      }
+    } catch (_e) {}
+    const s = (mState.data && mState.data.settings) || {};
+    return {
+      supabaseUrl: s.supabaseUrl || '',
+      supabaseAnonKey: s.supabaseAnonKey || '',
+      syncCode: s.cloudSyncCode || s.qrToken || ''
+    };
+  }
+
+  function saveCloudCfg(cfg) {
+    try {
+      localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cfg || {}));
+    } catch (_e) {}
+  }
 
   const MOB_THEMES = [
     { id: 'honey', label: '🍯 Klasik Bal' },
@@ -323,6 +347,45 @@
     if (topBtn) topBtn.classList.add('syncing');
     if (!silent) showToast('Masaüstü ile senkronize ediliyor...');
 
+    const cloudCfg = loadCloudCfg();
+    const isHttps = typeof window !== 'undefined' && window.location && window.location.protocol === 'https:';
+
+    const syncViaCloud = async () => {
+      if (!CS.isConfigured || !CS.isConfigured(cloudCfg)) return false;
+      if (mState.queue.length > 0 && CS.pushToSupabase) {
+        const pr = await CS.pushToSupabase(cloudCfg, mState.data);
+        if (pr && pr.ok) {
+          mState.queue = [];
+          mState.lastSync = new Date().toISOString();
+          saveLocal();
+          if (!silent) showToast('☁️ Bulut ile senkronize edildi!');
+          render();
+          return true;
+        }
+      } else if (CS.pullFromSupabase) {
+        const gr = await CS.pullFromSupabase(cloudCfg);
+        if (gr && gr.ok && gr.data && typeof gr.data === 'object') {
+          mState.data = gr.data;
+          mState.lastSync = new Date().toISOString();
+          saveLocal();
+          if (!silent) showToast('☁️ Güncel veriler buluttan alındı!');
+          render();
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (isHttps && CS.isConfigured && CS.isConfigured(cloudCfg)) {
+      try {
+        const okCloud = await syncViaCloud();
+        if (okCloud) return true;
+      } finally {
+        mState.syncing = false;
+        if (topBtn) topBtn.classList.remove('syncing');
+      }
+    }
+
     const originBase = (window.location && window.location.origin ? window.location.origin : '').replace(/\/+$/, '');
     const primaryBase = (mState.serverUrl || originBase).replace(/\/+$/, '');
     const candidates = (originBase.startsWith('http') && originBase !== primaryBase)
@@ -332,6 +395,7 @@
     let lastErr = null;
     try {
       for (const base of candidates) {
+        if (!base || base.startsWith('https://gulay24414-sys.github.io')) continue;
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
         const fetchOpts = ctrl ? { signal: ctrl.signal } : {};
@@ -379,6 +443,10 @@
         } finally {
           if (timer) clearTimeout(timer);
         }
+      }
+      if (CS.isConfigured && CS.isConfigured(cloudCfg)) {
+        const okFallback = await syncViaCloud();
+        if (okFallback) return true;
       }
       if (lastErr && !silent) {
         showToast(`Masaüstüne ulaşılamadı (${primaryBase}). Bilgisayar açık ve aynı Wi-Fi ağında olmalı.`);
@@ -1460,6 +1528,7 @@
           <button type="button" class="m-btn" id="btnExportMobJson">💾 JSON Dışa Aktar</button>
         </div>
         <div style="margin-top:10px; font-size:12.5px; color:var(--muted);">
+          Bağlantı Modu: <strong>${CS.isConfigured && CS.isConfigured(loadCloudCfg()) ? '☁️ Bulut Senkronizasyonu Aktif' : '🏠 Yerel Ağ Modu'}</strong><br>
           Bekleyen çevrimdışı işlem: <strong>${mState.queue.length}</strong><br>
           Son senkronizasyon: <strong>${mState.lastSync ? new Date(mState.lastSync).toLocaleString('tr-TR') : 'Henüz yapılmadı'}</strong>
         </div>
@@ -2931,13 +3000,24 @@
 
   async function init() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
       navigator.serviceWorker.addEventListener('message', (event) => {
         if (event.data && event.data.type === 'OPEN_TAB') {
           mState.tab = event.data.tab || 'alerts';
           render();
         }
       });
+    }
+    const urlCloudCfg = CS.parseCloudConfigFromUrl
+      ? CS.parseCloudConfigFromUrl(window.location ? window.location.search : '', window.location ? window.location.hash : '')
+      : null;
+    if (urlCloudCfg && urlCloudCfg.supabaseUrl && urlCloudCfg.supabaseAnonKey) {
+      saveCloudCfg(urlCloudCfg);
+      try {
+        if (window.history && window.history.replaceState && window.location.hash) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      } catch (_e) {}
     }
     loadLocal();
     const params = new URLSearchParams(window.location.search);
@@ -3013,8 +3093,8 @@
   async function showSystemAlertNotification(title, bodyText) {
     if ('serviceWorker' in navigator) {
       try {
-        let reg = await navigator.serviceWorker.getRegistration('/');
-        if (!reg) reg = await navigator.serviceWorker.register('/sw.js');
+        let reg = await navigator.serviceWorker.getRegistration('./');
+        if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
         const readyReg = await Promise.race([
           navigator.serviceWorker.ready,
           new Promise((_, rej) => setTimeout(() => rej(new Error('SW zaman aşımı (Güvenli kaynak izni gerekli)')), 2200))
@@ -3023,8 +3103,8 @@
         if (targetReg && targetReg.showNotification) {
           await targetReg.showNotification(title, {
             body: bodyText,
-            icon: '/icon-192.png',
-            badge: '/icon-192.png',
+            icon: './icon-192.png',
+            badge: './icon-192.png',
             tag: 'aricilik-uyari',
             renotify: true,
             requireInteraction: true,

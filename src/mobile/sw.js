@@ -1,13 +1,15 @@
-const CACHE_NAME = 'aricilik-mobile-v178';
+const CACHE_NAME = 'aricilik-mobile-v179';
 const ASSETS = [
-  '/',
-  '/index.html',
-  '/mobile.css',
-  '/mobile.js',
-  '/utils.js',
-  '/qr.js',
-  '/manifest.json',
-  '/apple-touch-icon.png'
+  './',
+  './index.html',
+  './mobile.css',
+  './mobile.js',
+  './utils.js',
+  './cloudSync.js',
+  './qr.js',
+  './manifest.json',
+  './apple-touch-icon.png',
+  './icon-192.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -42,7 +44,7 @@ self.addEventListener('fetch', (event) => {
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
           return res;
-        }).catch(() => caches.match('/index.html'))
+        }).catch(() => caches.match('./index.html'))
       );
     })
   );
@@ -68,7 +70,7 @@ self.addEventListener('notificationclick', (event) => {
           return;
         }
       }
-      if (clients.openWindow) return clients.openWindow(`/?tab=${encodeURIComponent(targetTab)}`);
+      if (clients.openWindow) return clients.openWindow(`./?tab=${encodeURIComponent(targetTab)}`);
     })
   );
 });

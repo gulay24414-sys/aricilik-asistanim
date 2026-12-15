@@ -32,6 +32,7 @@ function testSyntax() {
 
 function testSharedUtils() {
   const U = require(path.join(rootDir, 'src', 'shared', 'utils.js'));
+  const CS = require(path.join(rootDir, 'src', 'shared', 'cloudSync.js'));
   assert.strictEqual(U.formatDateTr('2026-12-15'), '15.12.2026');
   assert.strictEqual(U.formatDateTr(''), '—');
   assert.strictEqual(U.addDaysIso('2026-12-15', 16), '2026-12-31');
@@ -42,7 +43,14 @@ function testSharedUtils() {
   assert.strictEqual(U.daysFromToday(today), 0);
   assert.strictEqual(U.daysFromToday(U.addDaysIso(today, 2)), 2);
   assert.strictEqual(U.daysBetween(U.addDaysIso(today, -2)), 2);
-  console.log('PASS shared utils unit tests');
+
+  assert.strictEqual(CS.isConfigured({ supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'key', syncCode: 'c1' }), true);
+  assert.strictEqual(CS.isConfigured({ supabaseUrl: '', supabaseAnonKey: 'key', syncCode: 'c1' }), false);
+  const link = CS.buildCloudMobileLink({ supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'mykey', syncCode: 'arilik1' });
+  const parsed = CS.parseCloudConfigFromUrl(link.split('?')[1].split('#')[0], '#' + link.split('#')[1]);
+  assert.deepStrictEqual(parsed, { syncCode: 'arilik1', supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'mykey' });
+
+  console.log('PASS shared utils & cloudSync unit tests');
 }
 
 function createDomSandbox(extra = {}) {
@@ -158,7 +166,7 @@ async function testDesktopApp() {
     }
   });
 
-  const scripts = ['shared/utils.js', 'qr.js', 'knowledge.js', 'scenes.js', 'features.js', 'featuresExtra.js', 'musicEngine.js', 'modules/alertsCalendar.js', 'modules/colonyGuide.js', 'app.js'];
+  const scripts = ['shared/utils.js', 'shared/cloudSync.js', 'qr.js', 'knowledge.js', 'scenes.js', 'features.js', 'featuresExtra.js', 'musicEngine.js', 'modules/alertsCalendar.js', 'modules/colonyGuide.js', 'app.js'];
   for (const rel of scripts) {
     vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', rel), 'utf8'), sandbox, { filename: rel });
   }
@@ -221,6 +229,7 @@ async function testMobileApp() {
     })
   });
   vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'shared', 'utils.js'), 'utf8'), sandbox, { filename: 'shared/utils.js' });
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'shared', 'cloudSync.js'), 'utf8'), sandbox, { filename: 'shared/cloudSync.js' });
   vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'mobile.js'), 'utf8'), sandbox, { filename: 'mobile/mobile.js' });
   assert.strictEqual(typeof docListeners.DOMContentLoaded, 'function');
   await docListeners.DOMContentLoaded();

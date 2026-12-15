@@ -1268,6 +1268,42 @@
           ${state.updateStatus && state.updateStatus.state === 'downloaded' ? '<button type="button" class="btn btn-sm btn-green" id="btnInstallUpdate">⚡ Yeniden Başlat ve Güncelle</button>' : ''}
         </div>
       </div>
+
+      <div class="card" style="margin-top:16px;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">☁️ Bulut Senkronizasyonu (Supabase) & HTTPS Telefon Uygulaması</h3>
+            <span style="font-size:12.5px; color:var(--text-muted);">Bilgisayar kapalıyken bile telefonun eşitlenmesi ve gerçek HTTPS bildirimleri için</span>
+          </div>
+          <span class="badge ${s.supabaseUrl && s.supabaseAnonKey && s.cloudSyncCode ? 'badge-green' : 'badge-gray'}">
+            ${s.supabaseUrl && s.supabaseAnonKey && s.cloudSyncCode ? '☁️ Bulut Aktif' : 'Yerel Ağ Modu'}
+          </span>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Supabase Project URL</label>
+            <input type="url" id="setSupabaseUrl" value="${esc(s.supabaseUrl || '')}" placeholder="https://xxxxxx.supabase.co" />
+          </div>
+          <div class="field">
+            <label>Supabase Anon Public Key</label>
+            <input type="password" id="setSupabaseAnonKey" value="${esc(s.supabaseAnonKey || '')}" placeholder="eyJhbGciOi..." />
+          </div>
+          <div class="field">
+            <label>Arılık Eşitleme Kodu (Benzersiz)</label>
+            <input type="text" id="setCloudSyncCode" value="${esc(s.cloudSyncCode || s.qrToken || '')}" placeholder="ör: arilik-ezgi-2026" />
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <button type="button" class="btn btn-sm btn-primary" id="btnSaveCloudSync">💾 Bulutu Kaydet & Test Et</button>
+          <button type="button" class="btn btn-sm" id="btnPushCloudNow">⬆️ Buluta Gönder</button>
+          <button type="button" class="btn btn-sm" id="btnPullCloudNow">⬇️ Buluttan Çek</button>
+          <button type="button" class="btn btn-sm btn-green" id="btnShowCloudQr">📱 HTTPS Telefon Linki & QR</button>
+          <button type="button" class="btn btn-sm" id="btnCopySupabaseSql">📋 Tablo SQL Kopyala</button>
+        </div>
+        <p style="font-size:11.5px; color:var(--text-muted); margin:10px 0 0;">
+          HTTPS Telefon Adresi: <code>https://gulay24414-sys.github.io/aricilik-asistanim/</code>
+        </p>
+      </div>
     `;
   }
 
