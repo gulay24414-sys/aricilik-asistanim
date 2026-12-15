@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.6.4';
+  const MOBILE_VERSION = '1.6.5';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';

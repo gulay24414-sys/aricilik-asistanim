@@ -1,7 +1,7 @@
 {
   "name": "aricilik-asistanim",
   "productName": "Arıcılık Asistanım",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "description": "Kovan takibi, mevsimsel arıcılık takvimi, besleme hesaplayıcı, oğul ve ana arı bölme planlayıcı, hastalık rehberi ve kapsamlı arıcılık ansiklopedisi.",
   "main": "main.js",
   "author": "Arıcılık Asistanım",
@@ -52,9 +52,8 @@
       "signAndEditExecutable": false
     },
     "nsis": {
-      "oneClick": false,
+      "oneClick": true,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "installerIcon": "assets/icon.ico",

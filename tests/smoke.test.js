@@ -241,7 +241,7 @@ async function testMobileApp() {
   await new Promise((r) => setTimeout(r, 80));
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.6.4'), 'Mobile home should display version v1.6.4');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.6.5'), 'Mobile home should display version v1.6.5');
   console.log('PASS mobile app init & render');
 }
 
