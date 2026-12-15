@@ -35,6 +35,7 @@ jobs:
           cp assets/icon-192.png _site/icon-192.png
           cp assets/icon-512.png _site/icon-512.png
           cp assets/icon-192.png _site/apple-touch-icon.png
+          cp assets/scenes/newyear.jpg _site/newyear.jpg
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.6.5';
+  const MOBILE_VERSION = '1.6.6';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
@@ -104,7 +104,7 @@
   }
 
   const mState = {
-    tab: 'hives',
+    tab: 'home',
     selectedHiveId: null,
     data: null,
     queue: [],
@@ -849,13 +849,8 @@
     `;
   }
 
-  function renderHivesTab() {
+  function renderHomeTab() {
     const hives = (mState.data && mState.data.hives) || [];
-    if (mState.selectedHiveId) {
-      const found = hives.find((h) => h.id === mState.selectedHiveId);
-      if (found) return renderHiveDetail(found);
-    }
-
     const activeCount = hives.filter((h) => h.status === 'Aktif').length;
     const totalFrames = hives.reduce((sum, h) => sum + Number(h.broodBoxFrames || 0) + Number(h.superFrames || 0) + Number(h.super2Frames || 0) + Number(h.super3Frames || 0), 0);
     const dismissed = getDismissedAlertSet();
@@ -864,20 +859,6 @@
     const altTxt = mState.data && mState.data.settings && mState.data.settings.realAltitudeMeters != null ? ` · ⛰️ ${mState.data.settings.realAltitudeMeters} m` : '';
 
     return `
-      ${!isStandaloneApp() && !mState.installDismissed ? `
-        <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
-          <div class="m-card-head" style="margin-bottom:6px;">
-            <div>
-              <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
-              <div class="m-sub">Ana ekrana ekleyerek arılıkta tam ekran uygulama gibi kullanın</div>
-            </div>
-            <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
-          </div>
-          <div class="m-actions-row">
-            <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
-          </div>
-        </div>
-      ` : ''}
       <div class="m-card m-hero-card">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
@@ -891,10 +872,32 @@
           <div class="m-kpi-box"><strong>${totalFrames}</strong><span>Toplam Çıta</span></div>
           <div class="m-kpi-box"><strong>${unreadAlerts}</strong><span>Aktif Uyarı</span></div>
         </div>
-        <div class="m-quick-pills">
-          <button type="button" class="m-quick-pill" id="btnMobScanQuick">📷 QR / NFC</button>
-          <button type="button" class="m-quick-pill" id="btnMobBulkAction">⚡ Toplu İşlem</button>
-          <button type="button" class="m-quick-pill" id="btnMobLocationQuick">📍 Konum</button>
+      </div>
+      <div class="m-home-scene">
+        <img src="./newyear.jpg" alt="Arılık Yılbaşı Teması" />
+      </div>
+    `;
+  }
+
+  function renderHivesTab() {
+    const hives = (mState.data && mState.data.hives) || [];
+    if (mState.selectedHiveId) {
+      const found = hives.find((h) => h.id === mState.selectedHiveId);
+      if (found) return renderHiveDetail(found);
+    }
+
+    return `
+      <div class="m-card">
+        <div class="m-card-head">
+          <div>
+            <h3>🪵 Kovanlarım (${hives.length})</h3>
+            <div class="m-sub">QR okutarak veya karta dokunarak kovanı açın</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="m-btn m-btn-sm" id="btnMobBulkAction">⚡ Toplu İşlem</button>
+            <button type="button" class="m-btn m-btn-sm" id="btnMobLocationQuick">📍 Konum</button>
+            <button type="button" class="m-btn m-btn-sm m-btn-primary" id="btnMobScanQuick">📷 QR Okut</button>
+          </div>
         </div>
       </div>
       ${hives.length === 0 ? '<div class="m-card"><p>Henüz kovan verisi yok. Senkron sekmesinden masaüstünden verileri çekin.</p></div>' : hives.map((h) => {
@@ -3011,7 +3014,8 @@
     });
     const c = document.getElementById('mContent');
     try {
-      if (mState.tab === 'hives') c.innerHTML = renderHivesTab();
+      if (mState.tab === 'home') c.innerHTML = renderHomeTab();
+      else if (mState.tab === 'hives') c.innerHTML = renderHivesTab();
       else if (mState.tab === 'calendar') c.innerHTML = renderCalendarTab();
       else if (mState.tab === 'analyze') c.innerHTML = renderAnalyzeTab();
       else if (mState.tab === 'qr') c.innerHTML = renderQrTab();
@@ -3059,17 +3063,55 @@
     loadLocal();
     const params = new URLSearchParams(window.location.search);
     const hiveParam = params.get('hive');
-    if (hiveParam) mState.selectedHiveId = hiveParam;
+    if (hiveParam) {
+      mState.selectedHiveId = hiveParam;
+      mState.tab = 'hives';
+    }
     const tabParam = params.get('tab');
     if (tabParam) mState.tab = tabParam;
 
+    const navigateMobileTab = (nextTab) => {
+      stopQrCamera();
+      if (nextTab === 'home') mState.selectedHiveId = null;
+      if (mState.tab !== nextTab && window.history && window.history.pushState) {
+        try { window.history.pushState({ mtab: nextTab }, ''); } catch (_e) {}
+      }
+      mState.tab = nextTab;
+      render();
+      if (nextTab === 'voice') startVoiceCommand();
+    };
+
+    if (window.history && window.history.replaceState) {
+      try {
+        window.history.replaceState({ mtab: 'home' }, '');
+        if (mState.tab !== 'home') {
+          window.history.pushState({ mtab: mState.tab }, '');
+        }
+      } catch (_e) {}
+    }
+
+    window.addEventListener('popstate', () => {
+      const modalBd = document.getElementById('mModalBackdrop');
+      if (modalBd && modalBd.classList.contains('open')) {
+        closeModal();
+        try { window.history.pushState({ mtab: mState.tab }, ''); } catch (_e) {}
+        return;
+      }
+      if (mState.selectedHiveId) {
+        mState.selectedHiveId = null;
+        render();
+        return;
+      }
+      if (mState.tab !== 'home') {
+        stopQrCamera();
+        mState.tab = 'home';
+        render();
+      }
+    });
+
     document.querySelectorAll('[data-mtab]').forEach((b) => {
       b.onclick = () => {
-        stopQrCamera();
-        const nextTab = b.getAttribute('data-mtab');
-        mState.tab = nextTab;
-        render();
-        if (nextTab === 'voice') startVoiceCommand();
+        navigateMobileTab(b.getAttribute('data-mtab'));
       };
     });
 
@@ -3082,7 +3124,7 @@
     const btnTopTheme = document.getElementById('btnTopTheme');
     if (btnTopTheme) btnTopTheme.onclick = openMobThemeModal;
     const btnTopQr = document.getElementById('btnTopQr');
-    if (btnTopQr) btnTopQr.onclick = () => { mState.tab = 'qr'; render(); };
+    if (btnTopQr) btnTopQr.onclick = () => navigateMobileTab('qr');
     const btnTopInstall = document.getElementById('btnTopInstall');
     if (btnTopInstall) btnTopInstall.onclick = triggerInstallOrGuide;
 

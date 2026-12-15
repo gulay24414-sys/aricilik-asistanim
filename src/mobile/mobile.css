@@ -200,6 +200,23 @@ html, body {
 }
 .m-quick-pill:active, .m-btn:active, .m-icon-btn:active, .m-tab:active { transform: scale(0.95); }
 
+.m-home-scene {
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+  background: var(--card);
+  margin-bottom: 8px;
+}
+.m-home-scene img {
+  display: block;
+  width: 100%;
+  height: calc(100dvh - 390px);
+  min-height: 240px;
+  max-height: 520px;
+  object-fit: cover;
+}
+
 .m-card-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px;
 }
@@ -253,21 +270,21 @@ html, body {
 .m-frame.bos { background: #f5efe6; color: #9c8265; }
 
 .m-tabbar {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
   background: var(--tabbar-bg);
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--border);
   box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
-  padding: 6px 6px calc(8px + env(safe-area-inset-bottom));
+  padding: 6px 4px calc(8px + env(safe-area-inset-bottom));
   flex-shrink: 0;
 }
 .m-tab {
   position: relative; border: none; background: transparent; color: var(--muted);
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  font-size: 18px; padding: 6px 2px; border-radius: 12px; cursor: pointer; font-weight: 600; min-width: 0;
+  font-size: 17px; padding: 6px 1px; border-radius: 12px; cursor: pointer; font-weight: 600; min-width: 0;
   transition: background 0.15s ease, transform 0.12s ease;
 }
-.m-tab small { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.m-tab small { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .m-tab.active {
   color: var(--accent);
   font-weight: 800;

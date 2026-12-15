@@ -1,7 +1,7 @@
 {
   "name": "aricilik-asistanim",
   "productName": "Arıcılık Asistanım",
-  "version": "1.6.5",
+  "version": "1.6.6",
   "description": "Kovan takibi, mevsimsel arıcılık takvimi, besleme hesaplayıcı, oğul ve ana arı bölme planlayıcı, hastalık rehberi ve kapsamlı arıcılık ansiklopedisi.",
   "main": "main.js",
   "author": "Arıcılık Asistanım",

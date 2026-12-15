@@ -313,6 +313,9 @@ function createMobileServer({ getData, saveData, mergeWithDefaults, onDataUpdate
     if (pathname === '/icon-512.png') {
       return serveFile(res, path.join(assetsDir, 'icon-512.png'));
     }
+    if (pathname === '/newyear.jpg') {
+      return serveFile(res, path.join(assetsDir, 'scenes', 'newyear.jpg'));
+    }
 
     const safeRel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
     if (safeRel.includes('..')) {

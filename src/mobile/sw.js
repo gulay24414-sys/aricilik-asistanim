@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aricilik-mobile-v181';
+const CACHE_NAME = 'aricilik-mobile-v182';
 const ASSETS = [
   './',
   './index.html',
@@ -9,7 +9,8 @@ const ASSETS = [
   './qr.js',
   './manifest.json',
   './apple-touch-icon.png',
-  './icon-192.png'
+  './icon-192.png',
+  './newyear.jpg'
 ];
 
 self.addEventListener('install', (event) => {
