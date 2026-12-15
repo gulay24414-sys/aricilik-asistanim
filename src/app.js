@@ -5349,7 +5349,7 @@
         const cfg = getDesktopCloudCfg();
         if (!cfg.syncCode) cfg.syncCode = ensureQrToken();
         const cloudUrl = CS.buildCloudMobileLink ? CS.buildCloudMobileLink(cfg) : 'https://gulay24414-sys.github.io/aricilik-asistanim/';
-        const qrSvg = window.QRCode && typeof window.QRCode.toSvg === 'function' ? window.QRCode.toSvg(cloudUrl, 220) : '';
+        const qrSvg = window.APIARY_QR && typeof window.APIARY_QR.toSvg === 'function' ? window.APIARY_QR.toSvg(cloudUrl, { size: 220 }) : '';
         openModal('📱 HTTPS Telefon Uygulaması & Bulut QR', `
           <p style="font-size:13px; margin:0 0 10px;">Telefonunuzun kamerasıyla bu QR kodu okutun. Bilgisayar kapalıyken bile çalışan <strong>HTTPS</strong> sürümü açılacaktır:</p>
           <div style="text-align:center; padding:12px; background:#fff; border-radius:12px; margin-bottom:10px;">${qrSvg}</div>

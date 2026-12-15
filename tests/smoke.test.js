@@ -203,6 +203,9 @@ async function testDesktopApp() {
   assert.ok(diseasesHtml.includes('Varroa'), 'renderDiseases module output should include Varroa');
   const guideHtml = sandbox.APIARY_COLONY_GUIDE.renderGuideSection({ guideSearch: '' }, sandbox.BEEKEEPING_KNOWLEDGE, sandbox.APIARY_FEATURES, 'basics');
   assert.ok(guideHtml.includes('Langstroth'), 'renderGuideSection module output should include Langstroth');
+  assert.ok(sandbox.APIARY_QR && typeof sandbox.APIARY_QR.toSvg === 'function', 'APIARY_QR.toSvg must be available');
+  assert.ok(sandbox.APIARY_QR.toSvg('https://example.com', { size: 120 }).includes('<svg'), 'APIARY_QR.toSvg must render SVG');
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src', 'index.html'), 'utf8').includes('https://*.supabase.co'), 'CSP must allow Supabase connect-src');
 
   console.log('PASS desktop app init, extracted modules, 3-5-8 submit, and reminder rules');
 }
