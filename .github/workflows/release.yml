@@ -32,25 +32,7 @@ jobs:
       - name: Inject GEMINI_API_KEY for packaged build
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        shell: pwsh
-        run: |
-          if ($env:GEMINI_API_KEY) {
-            node -e "
-              const fs = require('fs');
-              const k = process.env.GEMINI_API_KEY;
-              for (const [f, pat, rep] of [
-                ['src/aiVision.js', \"const EMBEDDED_GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';\", 'const EMBEDDED_GEMINI_API_KEY = ' + JSON.stringify(k) + ';'],
-                ['src/mobile/mobile.js', \"const EMBEDDED_MOBILE_GEMINI_KEY = '';\", 'const EMBEDDED_MOBILE_GEMINI_KEY = ' + JSON.stringify(k) + ';']
-              ]) {
-                const raw = fs.readFileSync(f, 'utf8');
-                if (!raw.includes(pat)) throw new Error('Pattern not found in ' + f);
-                fs.writeFileSync(f, raw.replace(pat, rep), 'utf8');
-              }
-              console.log('Injected GEMINI_API_KEY into packaged build');
-            "
-          } else {
-            Write-Output 'GEMINI_API_KEY secret is not set; skipping injection.'
-          }
+        run: node scripts/inject-ci-key.js
 
       - name: Build & Publish Windows Release
         env:
