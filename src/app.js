@@ -2884,14 +2884,20 @@
     const s = state.data.settings;
     if (s.weatherAutoSync === false && !forceAuto) return;
     try {
+      const hasExtraLoc = Boolean(extraPayload.autoLocate || extraPayload.customQuery);
       const res = await window.apiaryBridge.fetchWeather({
         city: s.city || 'İstanbul',
         district: s.district || 'Silivri',
+        ...((!hasExtraLoc && s.lat != null && s.lon != null) ? { lat: s.lat, lon: s.lon } : {}),
         ...extraPayload
       });
       if (res && res.ok) {
         if (forceAuto) {
           s.weatherManualOverride = false;
+        }
+        if (res.lat != null && res.lon != null && (hasExtraLoc || s.lat == null || s.lon == null)) {
+          s.lat = Number(res.lat);
+          s.lon = Number(res.lon);
         }
         if (res.elevation != null && !Number.isNaN(Number(res.elevation))) {
           const elev = Math.round(Number(res.elevation));
@@ -5377,8 +5383,14 @@
         const cityEl = document.getElementById('setCity');
         const distEl = document.getElementById('setDistrict');
         const autoWeatherEl = document.getElementById('setWeatherAutoSync');
+        const prevCity = state.data.settings.city;
+        const prevDist = state.data.settings.district;
         if (cityEl) state.data.settings.city = cityEl.value;
         if (distEl) state.data.settings.district = distEl.value.trim() || 'Merkez';
+        if (state.data.settings.city !== prevCity || state.data.settings.district !== prevDist) {
+          delete state.data.settings.lat;
+          delete state.data.settings.lon;
+        }
         if (autoWeatherEl) state.data.settings.weatherAutoSync = autoWeatherEl.value === 'true';
         state.data.settings.altitude = document.getElementById('setAltitude').value;
         const newCap = Math.min(12, Math.max(8, Number(document.getElementById('setCapacity').value || 10)));

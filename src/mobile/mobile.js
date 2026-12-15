@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.6.7';
+  const MOBILE_VERSION = '1.6.8';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
@@ -105,6 +105,7 @@
 
   const mState = {
     tab: 'home',
+    navStack: [{ tab: 'home', hiveId: null }],
     selectedHiveId: null,
     data: null,
     queue: [],
@@ -859,6 +860,7 @@
     const altTxt = mState.data && mState.data.settings && mState.data.settings.realAltitudeMeters != null ? ` · ⛰️ ${mState.data.settings.realAltitudeMeters} m` : '';
 
     return `
+      <div id="mPtrBanner" class="m-ptr-pill">⬇️ Yenilemek için bırakın</div>
       <div class="m-card m-hero-card">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
@@ -1512,6 +1514,7 @@
     const isCloud = CS.isConfigured && CS.isConfigured(cloudCfg);
     const notifPerm = ('Notification' in window) ? Notification.permission : 'desteklenmiyor';
     return `
+      <div id="mPtrBanner" class="m-ptr-pill">⬇️ Yenilemek için bırakın</div>
       <div class="m-card m-hero-card">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
@@ -2184,8 +2187,7 @@
   function bindEvents() {
     document.querySelectorAll('[data-open-hive]').forEach((card) => {
       card.onclick = () => {
-        mState.selectedHiveId = card.getAttribute('data-open-hive');
-        render();
+        navigateMobileTab('hives', card.getAttribute('data-open-hive'));
       };
     });
     const back = document.getElementById('btnBackHives');
@@ -2297,11 +2299,17 @@
     if (btnNextY) btnNextY.onclick = () => { mState.calYear += 1; render(); };
 
     const btnLocQuick = document.getElementById('btnMobLocationQuick');
-    if (btnLocQuick) btnLocQuick.onclick = () => { mState.tab = 'location'; render(); };
+    if (btnLocQuick) btnLocQuick.onclick = () => navigateMobileTab('location');
     const btnLocFromSync = document.getElementById('btnOpenLocationFromSync');
-    if (btnLocFromSync) btnLocFromSync.onclick = () => { mState.tab = 'location'; render(); };
+    if (btnLocFromSync) btnLocFromSync.onclick = () => navigateMobileTab('location');
     const btnBackLoc = document.getElementById('btnBackFromLoc');
-    if (btnBackLoc) btnBackLoc.onclick = () => { mState.tab = 'hives'; render(); };
+    if (btnBackLoc) btnBackLoc.onclick = () => {
+      if (mState.navStack.length > 1 && window.history && window.history.back) {
+        window.history.back();
+      } else {
+        navigateMobileTab('home');
+      }
+    };
 
     async function applyMobileLocationUpdate({ lat, lon, city, district, label }) {
       const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,wind_speed_10m&timezone=Europe%2FIstanbul`;
@@ -2441,7 +2449,7 @@
     const btnThemeSync = document.getElementById('btnOpenThemeFromSync');
     if (btnThemeSync) btnThemeSync.onclick = openMobThemeModal;
     const btnScanQuick = document.getElementById('btnMobScanQuick');
-    if (btnScanQuick) btnScanQuick.onclick = () => { mState.tab = 'qr'; render(); };
+    if (btnScanQuick) btnScanQuick.onclick = () => navigateMobileTab('qr');
     const btnAnalyzeQuick = document.getElementById('btnMobAnalyzeQuick');
     if (btnAnalyzeQuick) btnAnalyzeQuick.onclick = () => { mState.tab = 'analyze'; render(); };
 
@@ -2738,10 +2746,10 @@
     if (btnFlag) btnFlag.onclick = () => openMobFlagModal(mState.selectedHiveId);
 
     const btnMobVoiceNote = document.getElementById('btnMobVoiceNote');
-    if (btnMobVoiceNote) btnMobVoiceNote.onclick = () => { mState.tab = 'voice'; render(); };
+    if (btnMobVoiceNote) btnMobVoiceNote.onclick = () => navigateMobileTab('voice');
 
     const btnMobShowQr = document.getElementById('btnMobShowQr');
-    if (btnMobShowQr) btnMobShowQr.onclick = () => { mState.tab = 'qr'; render(); };
+    if (btnMobShowQr) btnMobShowQr.onclick = () => navigateMobileTab('qr');
 
     const qrSel = document.getElementById('mobQrHiveSelect');
     if (qrSel) qrSel.onchange = () => { mState.selectedHiveId = qrSel.value; render(); };
@@ -3013,6 +3021,22 @@
     }
   }
 
+  function navigateMobileTab(nextTab, nextHiveId = null) {
+    stopQrCamera();
+    const hiveId = nextTab === 'hives' ? (nextHiveId || null) : null;
+    const top = mState.navStack[mState.navStack.length - 1];
+    if (!top || top.tab !== nextTab || top.hiveId !== hiveId) {
+      mState.navStack.push({ tab: nextTab, hiveId });
+      if (typeof window !== 'undefined' && window.history && window.history.pushState) {
+        try { window.history.pushState({ stackIdx: mState.navStack.length - 1 }, ''); } catch (_e) {}
+      }
+    }
+    mState.tab = nextTab;
+    mState.selectedHiveId = hiveId;
+    render();
+    if (nextTab === 'voice') startVoiceCommand();
+  }
+
   function render() {
     applyMobileTheme();
     updateHeaderBadges();
@@ -3078,22 +3102,17 @@
     const tabParam = params.get('tab');
     if (tabParam) mState.tab = tabParam;
 
-    const navigateMobileTab = (nextTab) => {
-      stopQrCamera();
-      if (nextTab === 'home') mState.selectedHiveId = null;
-      if (mState.tab !== nextTab && window.history && window.history.pushState) {
-        try { window.history.pushState({ mtab: nextTab }, ''); } catch (_e) {}
-      }
-      mState.tab = nextTab;
-      render();
-      if (nextTab === 'voice') startVoiceCommand();
-    };
+    if (mState.tab !== 'home' || mState.selectedHiveId) {
+      mState.navStack = [{ tab: 'home', hiveId: null }, { tab: mState.tab, hiveId: mState.selectedHiveId || null }];
+    } else {
+      mState.navStack = [{ tab: 'home', hiveId: null }];
+    }
 
     if (window.history && window.history.replaceState) {
       try {
-        window.history.replaceState({ mtab: 'home' }, '');
-        if (mState.tab !== 'home') {
-          window.history.pushState({ mtab: mState.tab }, '');
+        window.history.replaceState({ stackIdx: 0 }, '');
+        if (mState.navStack.length > 1) {
+          window.history.pushState({ stackIdx: 1 }, '');
         }
       } catch (_e) {}
     }
@@ -3102,20 +3121,64 @@
       const modalBd = document.getElementById('mModalBackdrop');
       if (modalBd && modalBd.classList.contains('open')) {
         closeModal();
-        try { window.history.pushState({ mtab: mState.tab }, ''); } catch (_e) {}
+        try { window.history.pushState({ stackIdx: mState.navStack.length - 1 }, ''); } catch (_e) {}
         return;
       }
-      if (mState.selectedHiveId) {
-        mState.selectedHiveId = null;
-        render();
-        return;
-      }
-      if (mState.tab !== 'home') {
+      if (mState.navStack.length > 1) {
+        mState.navStack.pop();
+        const prev = mState.navStack[mState.navStack.length - 1] || { tab: 'home', hiveId: null };
         stopQrCamera();
-        mState.tab = 'home';
+        mState.tab = prev.tab;
+        mState.selectedHiveId = prev.hiveId || null;
         render();
       }
     });
+
+    // Yalnızca Anasayfa'da yukarıdan aşağı çekerek yenileme (Pull-to-Refresh)
+    const contentEl = document.getElementById('mContent');
+    if (contentEl) {
+      let ptrStartY = 0;
+      let ptrPulling = false;
+      let ptrReady = false;
+      contentEl.addEventListener('touchstart', (ev) => {
+        if (mState.tab === 'home' && contentEl.scrollTop <= 0 && ev.touches && ev.touches.length === 1) {
+          ptrStartY = ev.touches[0].clientY;
+          ptrPulling = true;
+          ptrReady = false;
+        } else {
+          ptrPulling = false;
+        }
+      }, { passive: true });
+      contentEl.addEventListener('touchmove', (ev) => {
+        if (!ptrPulling || mState.tab !== 'home' || contentEl.scrollTop > 0 || !ev.touches || ev.touches.length !== 1) return;
+        const dy = ev.touches[0].clientY - ptrStartY;
+        const banner = document.getElementById('mPtrBanner');
+        if (dy > 65) {
+          ptrReady = true;
+          if (banner) {
+            banner.style.display = 'block';
+            banner.textContent = '🔄 Yenilemek için bırakın...';
+          }
+        } else if (dy > 20 && banner) {
+          banner.style.display = 'block';
+          banner.textContent = '⬇️ Yenilemek için aşağı çekin';
+        }
+      }, { passive: true });
+      contentEl.addEventListener('touchend', async () => {
+        const banner = document.getElementById('mPtrBanner');
+        if (ptrPulling && ptrReady && mState.tab === 'home') {
+          if (banner) {
+            banner.style.display = 'block';
+            banner.textContent = '🔄 Yenileniyor...';
+          }
+          await syncWithDesktop(false);
+          await fetchMobileWeatherForAlerts();
+        }
+        ptrPulling = false;
+        ptrReady = false;
+        if (banner) banner.style.display = 'none';
+      }, { passive: true });
+    }
 
     document.querySelectorAll('[data-mtab]').forEach((b) => {
       b.onclick = () => {
