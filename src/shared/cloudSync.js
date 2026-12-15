@@ -2,6 +2,8 @@
   'use strict';
 
   const CLOUD_MOBILE_BASE_URL = 'https://gulay24414-sys.github.io/aricilik-asistanim/';
+  const DEFAULT_SUPABASE_URL = 'https://xqhizgzgoqofygwslnpx.supabase.co';
+  const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhxaGl6Z3pnb3FvZnlnd3NsbnB4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjMzMjUsImV4cCI6MjExMjkzOTMyNX0.-dIaq4rPR2Ky6AhGhg3maLO5YZx7jzLPCcFoR4OMuRg';
 
   function normalizeBaseUrl(url) {
     return String(url || '').trim().replace(/\/+$/, '');
@@ -112,6 +114,8 @@
 
   const api = {
     CLOUD_MOBILE_BASE_URL,
+    DEFAULT_SUPABASE_URL,
+    DEFAULT_SUPABASE_ANON_KEY,
     isConfigured,
     pushToSupabase,
     pullFromSupabase,

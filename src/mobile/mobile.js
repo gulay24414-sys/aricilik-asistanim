@@ -17,8 +17,8 @@
     } catch (_e) {}
     const s = (mState.data && mState.data.settings) || {};
     return {
-      supabaseUrl: s.supabaseUrl || '',
-      supabaseAnonKey: s.supabaseAnonKey || '',
+      supabaseUrl: s.supabaseUrl || CS.DEFAULT_SUPABASE_URL || '',
+      supabaseAnonKey: s.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || '',
       syncCode: s.cloudSyncCode || s.qrToken || ''
     };
   }
