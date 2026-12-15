@@ -1,4 +1,5 @@
 (function () {
+  const MOBILE_VERSION = '1.6.4';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
@@ -855,36 +856,45 @@
       if (found) return renderHiveDetail(found);
     }
 
+    const activeCount = hives.filter((h) => h.status === 'Aktif').length;
+    const totalFrames = hives.reduce((sum, h) => sum + Number(h.broodBoxFrames || 0) + Number(h.superFrames || 0) + Number(h.super2Frames || 0) + Number(h.super3Frames || 0), 0);
+    const dismissed = getDismissedAlertSet();
+    const unreadAlerts = computeReminders().filter((a) => !dismissed.has(a.title)).length;
+    const locTxt = (mState.data && mState.data.settings && (mState.data.settings.customLocationLabel || [mState.data.settings.district, mState.data.settings.city].filter(Boolean).join(', '))) || 'Konum Ayarlı';
+    const altTxt = mState.data && mState.data.settings && mState.data.settings.realAltitudeMeters != null ? ` · ⛰️ ${mState.data.settings.realAltitudeMeters} m` : '';
+
     return `
       ${!isStandaloneApp() && !mState.installDismissed ? `
         <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
           <div class="m-card-head" style="margin-bottom:6px;">
             <div>
               <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
-              <div class="m-sub">Ana ekrana ekleyerek arılıkta internetsiz tam ekran kullanın</div>
+              <div class="m-sub">Ana ekrana ekleyerek arılıkta tam ekran uygulama gibi kullanın</div>
             </div>
             <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
           </div>
           <div class="m-actions-row">
             <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
           </div>
-          <div style="margin-top:6px;">
-            <a href="/offline.html" download="aricilik-cevrimdisi.html" class="m-btn m-btn-sm m-btn-block" style="text-decoration:none; text-align:center;">📥 Bilgisayar Kapalıyken Aç (iPhone Çevrimdışı Dosyası)</a>
-          </div>
         </div>
       ` : ''}
-      <div class="m-card">
-        <div class="m-card-head">
+      <div class="m-card m-hero-card">
+        <div class="m-card-head" style="margin-bottom:4px;">
           <div>
-            <h3>🪵 Kovanlarım (${hives.length})</h3>
-            <div class="m-sub">QR okutarak veya karta dokunarak kovanı açın</div>
+            <h3 style="margin:0;">🐝 Arılık Özeti</h3>
+            <div class="m-sub">📍 ${esc(locTxt)}${esc(altTxt)} · v${esc(MOBILE_VERSION)}</div>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="m-btn m-btn-sm" id="btnMobBulkAction">⚡ Toplu İşlem</button>
-            <button type="button" class="m-btn m-btn-sm" id="btnMobLocationQuick">📍 Konum</button>
-            <button type="button" class="m-btn m-btn-sm" id="btnMobAnalyzeQuick">🩺 Foto Analiz</button>
-            <button type="button" class="m-btn m-btn-sm m-btn-primary" id="btnMobScanQuick">📷 QR Okut</button>
-          </div>
+          <span class="m-pill ${CS.isConfigured && CS.isConfigured(loadCloudCfg()) ? 'ok' : ''}">${CS.isConfigured && CS.isConfigured(loadCloudCfg()) ? '☁️ Bulut' : '🏠 Yerel'}</span>
+        </div>
+        <div class="m-kpi-row">
+          <div class="m-kpi-box"><strong>${activeCount}/${hives.length}</strong><span>Aktif Kovan</span></div>
+          <div class="m-kpi-box"><strong>${totalFrames}</strong><span>Toplam Çıta</span></div>
+          <div class="m-kpi-box"><strong>${unreadAlerts}</strong><span>Aktif Uyarı</span></div>
+        </div>
+        <div class="m-quick-pills">
+          <button type="button" class="m-quick-pill" id="btnMobScanQuick">📷 QR / NFC</button>
+          <button type="button" class="m-quick-pill" id="btnMobBulkAction">⚡ Toplu İşlem</button>
+          <button type="button" class="m-quick-pill" id="btnMobLocationQuick">📍 Konum</button>
         </div>
       </div>
       ${hives.length === 0 ? '<div class="m-card"><p>Henüz kovan verisi yok. Senkron sekmesinden masaüstünden verileri çekin.</p></div>' : hives.map((h) => {
@@ -1497,40 +1507,51 @@
     `;
   }
 
-  function renderSyncTab() {
+  function renderSettingsTab() {
+    const cloudCfg = loadCloudCfg();
+    const isCloud = CS.isConfigured && CS.isConfigured(cloudCfg);
+    const notifPerm = ('Notification' in window) ? Notification.permission : 'desteklenmiyor';
     return `
-      ${!isStandaloneApp() && !mState.installDismissed ? `
-        <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
-          <div class="m-card-head" style="margin-bottom:6px;">
-            <div>
-              <h3 style="margin:0;">📲 Uygulamayı Telefonuna Kur</h3>
-              <div class="m-sub">Ana ekrana ekleyerek arılıkta internetsiz tam ekran kullanın</div>
-            </div>
-            <button type="button" class="m-btn m-btn-sm" id="btnDismissInstallBanner" title="Gizle">✕</button>
+      <div class="m-card m-hero-card">
+        <div class="m-card-head" style="margin-bottom:4px;">
+          <div>
+            <h3 style="margin:0;">⚙️ Ayarlar & Uygulama Bilgisi</h3>
+            <div class="m-sub">Arıcılık Asistanım Mobil · Sürüm <strong>v${esc(MOBILE_VERSION)}</strong></div>
           </div>
-          <div class="m-actions-row">
-            <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnBannerInstall">📲 Ana Ekrana Ekle / Kur</button>
-          </div>
-          <div style="margin-top:6px;">
-            <a href="/offline.html" download="aricilik-cevrimdisi.html" class="m-btn m-btn-sm m-btn-block" style="text-decoration:none; text-align:center;">📥 Bilgisayar Kapalıyken Aç (iPhone Çevrimdışı Dosyası)</a>
-          </div>
+          <span class="m-pill ok">v${esc(MOBILE_VERSION)}</span>
         </div>
-      ` : ''}
+        <div style="font-size:12px; opacity:0.92; margin-top:6px;">
+          Bağlantı: <strong>${isCloud ? '☁️ Bulut Senkronizasyonu (24/7 Aktif)' : '🏠 Yerel Ağ Modu'}</strong><br>
+          Son Eşitleme: <strong>${mState.lastSync ? new Date(mState.lastSync).toLocaleString('tr-TR') : 'Henüz yapılmadı'}</strong>
+        </div>
+      </div>
+
       <div class="m-card">
-        <h3>☁️ Çevrimiçi / Çevrimdışı Senkronizasyon</h3>
-        <p class="m-sub">Sahada internet yokken tüm kayıtlar telefona yazılır. Eve/internete bağlanınca masaüstü uygulamasıyla eşitlenir.</p>
+        <h3>☁️ Bulut & Masaüstü Senkronizasyonu</h3>
+        <p class="m-sub">Eşitleme kodunuz masaüstü ile aynı olduğunda bilgisayar kapalıyken bile verileriniz güncel kalır.</p>
         <div class="m-field" style="margin-top:10px;">
-          <label>Masaüstü / Bulut Senkronizasyon Adresi</label>
-          <input type="url" id="mobServerUrlInput" value="${esc(mState.serverUrl)}" placeholder="http://192.168.1.42:47820" />
+          <label>Arılık Eşitleme Kodu</label>
+          <input type="text" id="mobCloudCodeInput" value="${esc(cloudCfg.syncCode || '')}" placeholder="ör: arilik-ezgi-2026" />
+        </div>
+        <div class="m-field">
+          <label>Yerel Masaüstü Adresi (İsteğe Bağlı)</label>
+          <input type="url" id="mobServerUrlInput" value="${esc(mState.serverUrl)}" placeholder="http://192.168.1.5:47820" />
         </div>
         <div class="m-actions-row">
-          <button type="button" class="m-btn m-btn-primary" id="btnDoSync">🔄 Şimdi Senkronize Et</button>
-          <button type="button" class="m-btn" id="btnExportMobJson">💾 JSON Dışa Aktar</button>
+          <button type="button" class="m-btn m-btn-primary" id="btnDoSync">🔄 Kaydet & Şimdi Eşitle</button>
+          <button type="button" class="m-btn" id="btnExportMobJson">💾 JSON Yedek</button>
         </div>
-        <div style="margin-top:10px; font-size:12.5px; color:var(--muted);">
-          Bağlantı Modu: <strong>${CS.isConfigured && CS.isConfigured(loadCloudCfg()) ? '☁️ Bulut Senkronizasyonu Aktif' : '🏠 Yerel Ağ Modu'}</strong><br>
-          Bekleyen çevrimdışı işlem: <strong>${mState.queue.length}</strong><br>
-          Son senkronizasyon: <strong>${mState.lastSync ? new Date(mState.lastSync).toLocaleString('tr-TR') : 'Henüz yapılmadı'}</strong>
+        <div style="margin-top:8px; font-size:12px; color:var(--muted);">
+          Bekleyen çevrimdışı işlem: <strong>${mState.queue.length}</strong>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>🎨 Görünüm, Tema & Bildirimler</h3>
+        <div class="m-sub">Tema, gece modu, büyük yazı, sesli uyarı ve bildirim izinlerini buradan yönetin.</div>
+        <div class="m-actions-row" style="margin-top:10px;">
+          <button type="button" class="m-btn m-btn-primary" id="btnOpenThemeFromSync">🎨 Tema & Gece Modu</button>
+          <button type="button" class="m-btn" id="btnMobSettingsNotify">🔔 Bildirim İzni (${esc(notifPerm)})</button>
         </div>
       </div>
 
@@ -1543,25 +1564,17 @@
       </div>
 
       <div class="m-card">
-        <h3>🎨 Telefon Teması & Masaüstü Uyumu</h3>
-        <p class="m-sub">İster masaüstündeki temayla otomatik eşleyin, ister telefonda kendi temanızı seçin.</p>
-        <div class="m-actions-row" style="margin-top:8px;">
-          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnOpenThemeFromSync">🎨 Tema, Gece Modu & Büyük Yazı Ayarları</button>
-        </div>
-      </div>
-
-      <div class="m-card">
-        <h3>📱 Telefonuna Uygulama Olarak Kur (iPhone & Android)</h3>
-        <p class="m-sub">Ana ekrana ekleyerek internetin çekmediği arılıkta bile uygulama olarak açabilirsiniz.</p>
+        <h3>📲 Telefonuna Uygulama Olarak Kur</h3>
+        <p class="m-sub">Ana ekrana ekleyerek tarayıcı çubuğu olmadan tam ekran kullanın.</p>
         <div class="m-actions-row" style="margin-top:10px;">
           <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnSyncTabInstall">📲 Ana Ekrana Ekle / Kurulum Rehberi</button>
         </div>
-        <ol style="margin:10px 0 0; padding-left:18px; font-size:13px; line-height:1.55;">
-          <li><strong>iPhone:</strong> Bu sayfayı <strong>Safari</strong> ile açıp alttaki <strong>Paylaş (⬆️)</strong> → <strong>"Ana Ekrana Ekle"</strong> seçin.</li>
-          <li><strong>Android:</strong> Chrome'da sağ üst <strong>⋮ (Üç Nokta)</strong> → <strong>"Ana ekrana ekle"</strong> veya <strong>"Uygulamayı yükle"</strong> seçin.</li>
-        </ol>
       </div>
     `;
+  }
+
+  function renderSyncTab() {
+    return renderSettingsTab();
   }
 
   function compressMobImage(file, maxDim = 800) {
@@ -2900,7 +2913,27 @@
           mState.serverUrl = inp.value.trim();
           localStorage.setItem(SERVER_URL_KEY, mState.serverUrl);
         }
+        const codeInp = document.getElementById('mobCloudCodeInput');
+        if (codeInp && codeInp.value.trim()) {
+          const cur = loadCloudCfg();
+          saveCloudCfg({
+            syncCode: codeInp.value.trim(),
+            supabaseUrl: cur.supabaseUrl || CS.DEFAULT_SUPABASE_URL || '',
+            supabaseAnonKey: cur.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || ''
+          });
+        }
         syncWithDesktop(false);
+      };
+    }
+    const btnMobSettingsNotify = document.getElementById('btnMobSettingsNotify');
+    if (btnMobSettingsNotify) {
+      btnMobSettingsNotify.onclick = () => {
+        mState.tab = 'alerts';
+        render();
+        setTimeout(() => {
+          const b = document.getElementById('btnEnableMobNotify');
+          if (b) b.click();
+        }, 60);
       };
     }
 
@@ -2986,7 +3019,7 @@
       else if (mState.tab === 'notes') c.innerHTML = renderNotesTab();
       else if (mState.tab === 'alerts') c.innerHTML = renderAlertsTab();
       else if (mState.tab === 'location') c.innerHTML = renderLocationTab();
-      else if (mState.tab === 'sync') c.innerHTML = renderSyncTab();
+      else if (mState.tab === 'sync' || mState.tab === 'settings') c.innerHTML = renderSettingsTab();
       bindEvents();
     } catch (mobErr) {
       console.error('Mobile render error:', mobErr);
@@ -3048,6 +3081,8 @@
     document.getElementById('btnTopVoice').onclick = startVoiceCommand;
     const btnTopTheme = document.getElementById('btnTopTheme');
     if (btnTopTheme) btnTopTheme.onclick = openMobThemeModal;
+    const btnTopQr = document.getElementById('btnTopQr');
+    if (btnTopQr) btnTopQr.onclick = () => { mState.tab = 'qr'; render(); };
     const btnTopInstall = document.getElementById('btnTopInstall');
     if (btnTopInstall) btnTopInstall.onclick = triggerInstallOrGuide;
 
