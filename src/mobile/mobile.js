@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.6.6';
+  const MOBILE_VERSION = '1.6.7';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
@@ -872,9 +872,6 @@
           <div class="m-kpi-box"><strong>${totalFrames}</strong><span>Toplam Çıta</span></div>
           <div class="m-kpi-box"><strong>${unreadAlerts}</strong><span>Aktif Uyarı</span></div>
         </div>
-      </div>
-      <div class="m-home-scene">
-        <img src="./newyear.jpg" alt="Arılık Yılbaşı Teması" />
       </div>
     `;
   }
@@ -2308,9 +2305,17 @@
 
     async function applyMobileLocationUpdate({ lat, lon, city, district, label }) {
       const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,wind_speed_10m&timezone=Europe%2FIstanbul`;
-      const fRes = await fetch(fUrl);
+      const eUrl = `https://api.open-meteo.com/v1/elevation?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`;
+      const [fRes, eRes] = await Promise.all([
+        fetch(fUrl),
+        fetch(eUrl).catch(() => null)
+      ]);
       const fData = await fRes.json();
-      const elev = fData && fData.elevation != null ? Math.round(Number(fData.elevation)) : null;
+      const eData = eRes && eRes.ok ? await eRes.json().catch(() => null) : null;
+      const rawElev = (eData && Array.isArray(eData.elevation) && eData.elevation[0] != null)
+        ? eData.elevation[0]
+        : (fData && fData.elevation != null ? fData.elevation : null);
+      const elev = rawElev != null ? Math.round(Number(rawElev)) : null;
       if (fData && fData.current) {
         mState.mobWeather = {
           temp: Math.round(Number(fData.current.temperature_2m ?? 18)),
@@ -2319,7 +2324,9 @@
       }
       if (!mState.data.settings) mState.data.settings = {};
       const patch = {
-        customLocationLabel: label
+        customLocationLabel: label,
+        lat: Number(lat),
+        lon: Number(lon)
       };
       if (city) patch.city = city;
       if (district) patch.district = district;
@@ -3013,6 +3020,7 @@
       b.classList.toggle('active', b.getAttribute('data-mtab') === mState.tab);
     });
     const c = document.getElementById('mContent');
+    if (c && c.classList) c.classList.toggle('m-home-bg', mState.tab === 'home');
     try {
       if (mState.tab === 'home') c.innerHTML = renderHomeTab();
       else if (mState.tab === 'hives') c.innerHTML = renderHivesTab();

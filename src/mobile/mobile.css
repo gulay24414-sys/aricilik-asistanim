@@ -93,11 +93,12 @@ html, body {
 }
 
 .m-shell {
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
+  width: 100%;
   height: 100%;
-  min-height: 100vh;
-  height: 100dvh;
   overflow: hidden;
 }
 
@@ -143,9 +144,17 @@ html, body {
 
 .m-content {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 14px 12px 22px;
+}
+.m-content.m-home-bg {
+  background: url('./newyear.jpg') center center / cover no-repeat;
+}
+.m-content.m-home-bg .m-hero-card {
+  background: rgba(124, 45, 18, 0.72);
+  backdrop-filter: blur(10px);
 }
 
 .m-card {
@@ -199,23 +208,6 @@ html, body {
   transition: transform 0.12s ease;
 }
 .m-quick-pill:active, .m-btn:active, .m-icon-btn:active, .m-tab:active { transform: scale(0.95); }
-
-.m-home-scene {
-  border-radius: 20px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
-  background: var(--card);
-  margin-bottom: 8px;
-}
-.m-home-scene img {
-  display: block;
-  width: 100%;
-  height: calc(100dvh - 390px);
-  min-height: 240px;
-  max-height: 520px;
-  object-fit: cover;
-}
 
 .m-card-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px;
