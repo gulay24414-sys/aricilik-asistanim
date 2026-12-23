@@ -11,6 +11,7 @@ const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || CS.VAPID_PUBLIC_KEY;
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:aricilik-asistanim@users.noreply.github.com';
 const PUSH_PREFIX = CS.PUSH_KEY_PREFIX || '__push__:';
+const FORCE_TEST = process.env.FORCE_TEST === '1' || process.env.FORCE_TEST === 'true';
 
 function todayIsoTr() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
@@ -237,20 +238,30 @@ async function main() {
     }
 
     const alerts = computePushAlerts(dataRow.data, weatherDaily, today);
-    if (alerts.length === 0) {
-      console.log(`[${baseCode}] No active alerts.`);
-      continue;
+    let nextAlert = null;
+    if (FORCE_TEST) {
+      nextAlert = alerts[0] || {
+        level: 'amber',
+        title: '🐝 Arıcılık Asistanım — Arka Plan Bildirim Testi',
+        text: 'Tebrikler! Uygulama kapalıyken bile bildirimler telefonunuza sorunsuz ulaşıyor.'
+      };
+    } else {
+      if (alerts.length === 0) {
+        console.log(`[${baseCode}] No active alerts.`);
+        continue;
+      }
+      const prevSent = (meta.lastSent && typeof meta.lastSent === 'object') ? meta.lastSent : {};
+      const todaySent = Array.isArray(prevSent[today]) ? [...prevSent[today]] : [];
+      const prioritized = [...alerts].sort((a, b) => (a.level === 'danger' ? -1 : 1) - (b.level === 'danger' ? -1 : 1));
+      nextAlert = prioritized.find((a) => !todaySent.includes(a.title));
+      if (!nextAlert) {
+        console.log(`[${baseCode}] All ${alerts.length} alerts already sent today.`);
+        continue;
+      }
     }
 
-    // Bugüne ait gönderim kayıtlarını koru, eski günleri temizle
     const prevSent = (meta.lastSent && typeof meta.lastSent === 'object') ? meta.lastSent : {};
     const todaySent = Array.isArray(prevSent[today]) ? [...prevSent[today]] : [];
-    const prioritized = [...alerts].sort((a, b) => (a.level === 'danger' ? -1 : 1) - (b.level === 'danger' ? -1 : 1));
-    const nextAlert = prioritized.find((a) => !todaySent.includes(a.title));
-    if (!nextAlert) {
-      console.log(`[${baseCode}] All ${alerts.length} alerts already sent today.`);
-      continue;
-    }
 
     const payload = JSON.stringify({
       title: nextAlert.title,
@@ -284,10 +295,12 @@ async function main() {
       }
     }
 
-    if (anySent) {
+    if (anySent && !FORCE_TEST) {
       todaySent.push(nextAlert.title);
       dirty = true;
       console.log(`[${baseCode}] Sent: ${nextAlert.title}`);
+    } else if (anySent && FORCE_TEST) {
+      console.log(`[${baseCode}] Test sent: ${nextAlert.title}`);
     }
 
     if (dirty) {

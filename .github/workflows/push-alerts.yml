@@ -5,6 +5,12 @@ on:
     # 09:00, 12:00, 15:00, 18:00, 21:00 Turkey time (UTC+3)
     - cron: '0 6,9,12,15,18 * * *'
   workflow_dispatch:
+    inputs:
+      force_test:
+        description: 'Aktif uyarı olmasa bile test bildirimi gönder'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -27,4 +33,5 @@ jobs:
       - name: Check apiaries and send Web Push notifications
         env:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          FORCE_TEST: ${{ github.event.inputs.force_test || 'false' }}
         run: node scripts/send-push-alerts.js
