@@ -275,6 +275,33 @@ function createMobileServer({ getData, saveData, mergeWithDefaults, onDataUpdate
       return;
     }
 
+    if (pathname === '/api/research-flora' && req.method === 'POST') {
+      let raw = '';
+      req.on('data', (chunk) => {
+        raw += chunk;
+        if (raw.length > 256 * 1024) req.destroy();
+      });
+      req.on('end', async () => {
+        try {
+          const payload = raw ? JSON.parse(raw) : {};
+          const { researchRegionalFloraWithGemini, getEffectiveApiKey } = require('./aiVision');
+          const current = mergeWithDefaults(getData());
+          const result = await researchRegionalFloraWithGemini({
+            ...(payload || {}),
+            apiKey: getEffectiveApiKey(current)
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, err.noKey ? 400 : 500, {
+            ok: false,
+            noKey: Boolean(err.noKey),
+            error: err.message || 'Bölgesel flora araştırılamadı.'
+          });
+        }
+      });
+      return;
+    }
+
     if (pathname === '/offline.html') {
       try {
         const htmlRaw = fs.readFileSync(path.join(mobileDir, 'index.html'), 'utf8');

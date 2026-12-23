@@ -261,10 +261,81 @@ async function transcribeAudioWithGemini({ dataUrl, apiKey = '' }) {
   throw lastErr || new Error('Ses metne çevrilemedi.');
 }
 
+async function researchRegionalFloraWithGemini({ city = '', district = '', label = '', altitudeMeters = null, lat = null, lon = null, apiKey = '' } = {}) {
+  const key = (apiKey || EMBEDDED_GEMINI_API_KEY || '').trim();
+  if (!key) {
+    const err = new Error('Yapay zeka API anahtarı bulunamadı. Ayarlar bölümünden Gemini API anahtarı ekleyin.');
+    err.noKey = true;
+    throw err;
+  }
+  const floraEngine = require('./shared/floraEngine');
+  const prompt = floraEngine.buildFloraResearchPrompt({ city, district, label, altitudeMeters, lat, lon });
+  const fallbackLabel = label || [district, city].filter(Boolean).join(', ') || 'Yerel Flora';
+  const attempts = [
+    { model: 'gemini-flash-latest', useThinkingZero: true, timeoutMs: 22000 },
+    { model: 'gemini-flash-lite-latest', useThinkingZero: false, timeoutMs: 24000 }
+  ];
+  let lastErr = null;
+  for (const att of attempts) {
+    try {
+      const res = await new Promise((resolve, reject) => {
+        const generationConfig = {
+          temperature: 0.2,
+          responseMimeType: 'application/json'
+        };
+        if (att.useThinkingZero) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        const body = JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig
+        });
+        const req = https.request(
+          {
+            hostname: 'generativelanguage.googleapis.com',
+            path: `/v1beta/models/${att.model}:generateContent`,
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+              'Content-Length': Buffer.byteLength(body)
+            },
+            timeout: att.timeoutMs
+          },
+          (res) => {
+            let raw = '';
+            res.on('data', (c) => { raw += c; });
+            res.on('end', () => {
+              try {
+                const parsed = JSON.parse(raw || '{}');
+                if (res.statusCode < 200 || res.statusCode >= 300) {
+                  return reject(new Error((parsed.error && parsed.error.message) || `Gemini HTTP ${res.statusCode}`));
+                }
+                const text = parsed.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                const result = floraEngine.parseFloraResearchResponse(text, fallbackLabel);
+                resolve({ ok: true, ...result });
+              } catch (err) {
+                reject(err);
+              }
+            });
+          }
+        );
+        req.on('timeout', () => req.destroy(new Error('Flora araştırması zaman aşımına uğradı.')));
+        req.on('error', (err) => reject(err));
+        req.write(body);
+        req.end();
+      });
+      if (res && res.ok) return res;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Bölgesel flora araştırılamadı.');
+}
+
 module.exports = {
   EMBEDDED_GEMINI_API_KEY,
   getEffectiveApiKey,
   analyzeBeehivePhoto,
   askGeminiBeekeepingAdvice,
-  transcribeAudioWithGemini
+  transcribeAudioWithGemini,
+  researchRegionalFloraWithGemini
 };

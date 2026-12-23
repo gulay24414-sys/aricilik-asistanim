@@ -43,6 +43,7 @@
     weatherDaily: [],
     climateShiftDays: 0,
     climateShiftSource: '',
+    floraResearchLoading: false,
     internetTimeOffsetMs: 0,
     internetTimeSynced: false,
     internetTimeSource: '',
@@ -694,6 +695,160 @@
     `;
   }
 
+  function getActiveFloraListCopy() {
+    const s = (state.data && state.data.settings) || {};
+    const prof = FL.resolveFloraProfile ? FL.resolveFloraProfile(s) : { label: 'Yerel Flora', flowers: [] };
+    return {
+      label: prof.label || 'Yerel Flora',
+      flowers: (prof.flowers || []).map((f) => ({
+        id: f.id,
+        icon: f.icon || '🌸',
+        name: f.name,
+        start: f.start,
+        peak: f.peak,
+        end: f.end,
+        nectar: f.nectar || 'Orta',
+        pollen: f.pollen || 'Orta',
+        note: f.note || ''
+      }))
+    };
+  }
+
+  function openFlowerEditModal(flowerId = '') {
+    const copy = getActiveFloraListCopy();
+    const existing = flowerId ? copy.flowers.find((f) => f.id === flowerId) : null;
+    const isEdit = Boolean(existing);
+    const val = existing || { icon: '🌸', name: '', start: '04-01', peak: '04-20', end: '05-10', nectar: 'Orta', pollen: 'Orta', note: '' };
+    const levels = ['Düşük', 'Az', 'Orta', 'Yüksek', 'Çok yüksek'];
+    openModal(isEdit ? `✏️ Çiçeği Düzenle: ${val.name}` : '➕ Yeni Çiçek / Bitki Ekle', `
+      <form id="flowerEditForm" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:grid; grid-template-columns:80px 1fr; gap:8px;">
+          <label class="field-label">Simge
+            <input type="text" name="icon" value="${escapeHtml(val.icon)}" maxlength="6" style="width:100%; padding:7px; border-radius:8px; border:1px solid var(--border); text-align:center; font-size:18px;" />
+          </label>
+          <label class="field-label">Çiçek / Bitki Adı
+            <input type="text" name="name" value="${escapeHtml(val.name)}" placeholder="Örn: Kekik, Kestane, Çam Balı..." required style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border);" />
+          </label>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+          <label class="field-label">Başlar (AA-GG)
+            <input type="text" name="start" value="${escapeHtml(val.start)}" placeholder="04-01" pattern="\\d{2}-\\d{2}" required style="width:100%; padding:7px 8px; border-radius:8px; border:1px solid var(--border);" />
+          </label>
+          <label class="field-label">Zirve (AA-GG)
+            <input type="text" name="peak" value="${escapeHtml(val.peak)}" placeholder="04-20" pattern="\\d{2}-\\d{2}" required style="width:100%; padding:7px 8px; border-radius:8px; border:1px solid var(--border);" />
+          </label>
+          <label class="field-label">Biter (AA-GG)
+            <input type="text" name="end" value="${escapeHtml(val.end)}" placeholder="05-10" pattern="\\d{2}-\\d{2}" required style="width:100%; padding:7px 8px; border-radius:8px; border:1px solid var(--border);" />
+          </label>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <label class="field-label">Nektar Verimi
+            <select name="nectar" style="width:100%; padding:7px 8px; border-radius:8px; border:1px solid var(--border);">
+              ${levels.map((lv) => `<option value="${lv}" ${val.nectar === lv ? 'selected' : ''}>${lv}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field-label">Polen Verimi
+            <select name="pollen" style="width:100%; padding:7px 8px; border-radius:8px; border:1px solid var(--border);">
+              ${levels.map((lv) => `<option value="${lv}" ${val.pollen === lv ? 'selected' : ''}>${lv}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+        <label class="field-label">Kısa Arıcılık Notu
+          <input type="text" name="note" value="${escapeHtml(val.note)}" placeholder="Örn: Bu dönemde teşvik şurubu kesilir." style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border);" />
+        </label>
+        <div style="font-size:11.5px; color:var(--text-muted);">Tarih biçimi <strong>AA-GG</strong> şeklindedir (ör. 15 Nisan için <code>04-15</code>, 28 Haziran için <code>06-28</code>).</div>
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+          <button type="button" class="btn" id="btnCancelFlowerEdit">İptal</button>
+          <button type="submit" class="btn btn-primary">💾 ${isEdit ? 'Güncelle' : 'Listeye Ekle'}</button>
+        </div>
+      </form>
+    `);
+    const cancelBtn = document.getElementById('btnCancelFlowerEdit');
+    if (cancelBtn) cancelBtn.onclick = closeModal;
+    const form = document.getElementById('flowerEditForm');
+    if (form) {
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const sanitized = FL.sanitizeFlowerItem({
+          id: existing ? existing.id : '',
+          icon: fd.get('icon'),
+          name: fd.get('name'),
+          start: fd.get('start'),
+          peak: fd.get('peak'),
+          end: fd.get('end'),
+          nectar: fd.get('nectar'),
+          pollen: fd.get('pollen'),
+          note: fd.get('note')
+        }, copy.flowers.length);
+        if (!sanitized) {
+          showToast('Geçerli bir çiçek adı girin.');
+          return;
+        }
+        const nextFlowers = isEdit
+          ? copy.flowers.map((f) => (f.id === existing.id ? sanitized : f))
+          : [...copy.flowers, sanitized];
+        nextFlowers.sort((a, b) => a.start.localeCompare(b.start));
+        const s = state.data.settings;
+        const locLabel = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || copy.label;
+        s.customFlora = {
+          profileLabel: (s.customFlora && s.customFlora.profileLabel) || locLabel,
+          source: 'manual',
+          locationKey: `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase(),
+          updatedAt: new Date().toISOString(),
+          flowers: nextFlowers
+        };
+        await persistData();
+        closeModal();
+        render();
+        showToast(isEdit ? `"${sanitized.name}" güncellendi.` : `"${sanitized.name}" listenize eklendi.`);
+      };
+    }
+  }
+
+  async function researchRegionalFlora(silent = false) {
+    if (!window.apiaryBridge || !window.apiaryBridge.researchFlora) {
+      if (!silent) showToast('Bu sürümde yapay zeka flora araştırması desteklenmiyor.');
+      return false;
+    }
+    if (state.floraResearchLoading) return false;
+    const s = (state.data && state.data.settings) || {};
+    const locLabel = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || 'Bursa';
+    state.floraResearchLoading = true;
+    render();
+    if (!silent) showToast(`🤖 "${locLabel}" için yerel çiçekler araştırılıyor...`);
+    try {
+      const res = await window.apiaryBridge.researchFlora({
+        city: s.city || '',
+        district: s.district || '',
+        label: s.customLocationLabel || '',
+        altitudeMeters: s.realAltitudeMeters != null ? Number(s.realAltitudeMeters) : null,
+        lat: s.lat != null ? Number(s.lat) : null,
+        lon: s.lon != null ? Number(s.lon) : null
+      });
+      if (res && res.ok && Array.isArray(res.flowers) && res.flowers.length > 0) {
+        s.customFlora = {
+          profileLabel: res.profileLabel || locLabel,
+          source: 'ai',
+          locationKey: `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase(),
+          updatedAt: new Date().toISOString(),
+          flowers: res.flowers
+        };
+        await persistData();
+        if (!silent) showToast(`✅ "${res.profileLabel}" için ${res.flowers.length} yerel çiçek güncellendi!`);
+        return true;
+      }
+      if (!silent) showToast((res && res.error) || 'Çiçek araştırması tamamlanamadı.');
+      return false;
+    } catch (err) {
+      if (!silent) showToast('Araştırma hatası: ' + (err.message || err));
+      return false;
+    } finally {
+      state.floraResearchLoading = false;
+      render();
+    }
+  }
+
   function renderFloraTab() {
     const s = (state.data && state.data.settings) || {};
     const locTxt = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || 'Silivri, İstanbul';
@@ -701,7 +856,7 @@
     const shiftDays = Number(state.climateShiftDays || 0);
     const flora = FL.computeFlowerTimeline
       ? FL.computeFlowerTimeline(s, null, shiftDays)
-      : { profileLabel: 'Marmara', altShift: 0, climateShiftDays: 0, items: [] };
+      : { profileLabel: 'Marmara', isCustom: false, customSource: 'default', altShift: 0, climateShiftDays: 0, items: [] };
     const weekStrip = FL.computeWeeklyFlowStrip
       ? FL.computeWeeklyFlowStrip(state.weatherDaily || [], s, shiftDays)
       : [];
@@ -715,17 +870,27 @@
     const fmtDm = FL.formatDayMonthTr || ((iso) => iso || '—');
     const diffBadgeCls = shiftDays > 0 ? '' : shiftDays < 0 ? 'early' : 'same';
     const diffBadgeTxt = shiftDays > 0 ? `${shiftDays} gün geç` : shiftDays < 0 ? `${Math.abs(shiftDays)} gün erken` : 'Geçen yılla aynı';
+    const srcBadge = flora.isCustom
+      ? (flora.customSource === 'ai'
+          ? '<span class="flora-src-badge">🤖 Yapay Zeka Listesi</span>'
+          : '<span class="flora-src-badge manual">✏️ Özel Liste</span>')
+      : '<span class="flora-src-badge manual">📋 Bölge Şablonu</span>';
 
     return `
       ${renderFloraStatusStripHtml(true)}
 
       <div class="card" style="margin-bottom:12px;">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div>
-            <h3 class="card-title">🌸 Bölgesel Çiçeklenme Takvimi (${escapeHtml(flora.profileLabel)})</h3>
-            <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">📍 ${escapeHtml(locTxt)}${escapeHtml(altTxt)} · Rakım kayması: ${flora.altShift >= 0 ? '+' : ''}${flora.altShift} gün</div>
+            <h3 class="card-title">🌸 Bölgesel Çiçeklenme Takvimi (${escapeHtml(flora.profileLabel)}) ${srcBadge}</h3>
+            <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">📍 ${escapeHtml(locTxt)}${escapeHtml(altTxt)}${flora.isCustom ? ' · Tarihler listenize göre özel' : ` · Rakım kayması: ${flora.altShift >= 0 ? '+' : ''}${flora.altShift} gün`}</div>
           </div>
-          <button type="button" class="btn btn-sm btn-primary" id="btnRefreshFloraWeather">🔄 Canlı Güncelle</button>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            <button type="button" class="btn btn-sm btn-primary" id="btnResearchFloraAi" ${state.floraResearchLoading ? 'disabled' : ''}>${state.floraResearchLoading ? '🤖 Araştırılıyor...' : '🤖 AI ile Araştır'}</button>
+            <button type="button" class="btn btn-sm" id="btnAddCustomFlower">+ Çiçek Ekle</button>
+            ${flora.isCustom ? '<button type="button" class="btn btn-sm" id="btnResetFloraDefault" title="Bölge varsayılan listesine dön">↺ Varsayılan</button>' : ''}
+            <button type="button" class="btn btn-sm" id="btnRefreshFloraWeather">🔄 Hava Güncelle</button>
+          </div>
         </div>
         <div class="flora-grid" style="margin-top:10px; margin-bottom:0;">
           ${flora.items.map((fl) => `
@@ -747,6 +912,10 @@
                 <div>Biter<strong>${escapeHtml(fmtDm(fl.endIso))}</strong></div>
               </div>
               <div style="margin-top:8px; font-size:11.5px; color:var(--text-muted);">${escapeHtml(fl.note)}</div>
+              <div class="flora-card-actions">
+                <button type="button" class="btn btn-sm" data-edit-flower="${escapeHtml(fl.id)}">✏️ Düzenle</button>
+                <button type="button" class="btn btn-sm btn-danger" data-del-flower="${escapeHtml(fl.id)}">🗑️</button>
+              </div>
             </div>
           `).join('')}
         </div>
@@ -3104,6 +3273,7 @@
           s.realAltitudeMeters = elev;
           s.altitude = elev >= 1000 ? 'yuksek' : elev >= 400 ? 'orta' : 'alcak';
         }
+        const prevLocKey = `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase();
         if (extraPayload.autoLocate || extraPayload.customQuery) {
           if (res.detectedCity) s.city = res.detectedCity;
           if (res.detectedDistrict) s.district = res.detectedDistrict;
@@ -3111,6 +3281,7 @@
             ? String(extraPayload.customQuery).trim()
             : (res.resolvedName || [res.detectedDistrict, res.detectedCity].filter(Boolean).join(', '));
         }
+        const newLocKey = `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase();
         await persistData();
         if (!s.weatherManualOverride || forceAuto) {
           state.weatherTemp = res.temp;
@@ -3131,6 +3302,9 @@
         render();
         if (extraPayload.autoLocate || extraPayload.customQuery) {
           showToast(`Konum güncellendi: ${res.resolvedName || ''} (${s.realAltitudeMeters != null ? s.realAltitudeMeters + ' m rakım' : ''})`);
+          if (newLocKey !== prevLocKey) {
+            researchRegionalFlora(true).catch(() => {});
+          }
         }
       } else if (extraPayload.autoLocate || extraPayload.customQuery) {
         showToast('Konum veya hava durumu alınamadı. İnternet bağlantısını kontrol edin.');
@@ -3436,6 +3610,52 @@
     if (btnRefreshFloraWeather) {
       btnRefreshFloraWeather.onclick = () => syncWeatherFromInternet(true);
     }
+    const btnResearchFloraAi = document.getElementById('btnResearchFloraAi');
+    if (btnResearchFloraAi) {
+      btnResearchFloraAi.onclick = () => researchRegionalFlora(false);
+    }
+    const btnAddCustomFlower = document.getElementById('btnAddCustomFlower');
+    if (btnAddCustomFlower) {
+      btnAddCustomFlower.onclick = () => openFlowerEditModal('');
+    }
+    const btnResetFloraDefault = document.getElementById('btnResetFloraDefault');
+    if (btnResetFloraDefault) {
+      btnResetFloraDefault.onclick = async () => {
+        if (!confirm('Özel / AI çiçek listeniz silinip bölge varsayılan şablonuna dönülecek. Onaylıyor musunuz?')) return;
+        delete state.data.settings.customFlora;
+        await persistData();
+        render();
+        showToast('Bölge varsayılan çiçek listesine dönüldü.');
+      };
+    }
+    document.querySelectorAll('[data-edit-flower]').forEach((btn) => {
+      btn.onclick = () => openFlowerEditModal(btn.getAttribute('data-edit-flower'));
+    });
+    document.querySelectorAll('[data-del-flower]').forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.getAttribute('data-del-flower');
+        const copy = getActiveFloraListCopy();
+        const target = copy.flowers.find((f) => f.id === id);
+        if (!target) return;
+        if (copy.flowers.length <= 1) {
+          showToast('Listede en az 1 çiçek kalmalıdır.');
+          return;
+        }
+        if (!confirm(`"${target.name}" listeden silinsin mi?`)) return;
+        const s = state.data.settings;
+        const nextFlowers = copy.flowers.filter((f) => f.id !== id);
+        s.customFlora = {
+          profileLabel: (s.customFlora && s.customFlora.profileLabel) || copy.label,
+          source: 'manual',
+          locationKey: `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase(),
+          updatedAt: new Date().toISOString(),
+          flowers: nextFlowers
+        };
+        await persistData();
+        render();
+        showToast(`"${target.name}" silindi.`);
+      };
+    });
 
     // Tıklayarak çıta türü değiştirme (1-4 kat destekli)
     const getLayoutPropForBox = (boxKey) => {

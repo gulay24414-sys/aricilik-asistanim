@@ -760,6 +760,18 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('net:search', (_event, payload) => internetService.searchWebBeekeeping(payload));
   ipcMain.handle('net:flora-yield', (_event, payload) => internetService.fetchFloraYieldHistory(payload));
+  ipcMain.handle('net:research-flora', async (_event, payload) => {
+    try {
+      const { researchRegionalFloraWithGemini, getEffectiveApiKey } = require('./src/aiVision');
+      const data = loadData();
+      return await researchRegionalFloraWithGemini({
+        ...(payload || {}),
+        apiKey: getEffectiveApiKey(data)
+      });
+    } catch (err) {
+      return { ok: false, noKey: Boolean(err.noKey), error: err.message || 'Bölgesel flora araştırılamadı.' };
+    }
+  });
   ipcMain.handle('net:openExternal', async (_event, url) => {
     try {
       const parsedUrl = new URL(String(url || ''));

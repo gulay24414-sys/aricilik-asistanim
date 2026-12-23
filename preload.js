@@ -39,5 +39,6 @@ contextBridge.exposeInMainWorld('apiaryBridge', {
   transcribeAudio: (dataUrl) => ipcRenderer.invoke('net:transcribe-audio', dataUrl),
   searchWeb: (payload) => ipcRenderer.invoke('net:search', payload),
   fetchFloraYield: (payload) => ipcRenderer.invoke('net:flora-yield', payload),
+  researchFlora: (payload) => ipcRenderer.invoke('net:research-flora', payload),
   openExternal: (url) => ipcRenderer.invoke('net:openExternal', url)
 });

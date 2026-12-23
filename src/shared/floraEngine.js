@@ -90,8 +90,73 @@
     }
   };
 
+  function sanitizeMmDd(val, fallback = '04-15') {
+    const s = String(val || '').trim();
+    const fullMatch = /^\d{4}-(\d{2})-(\d{2})$/.exec(s);
+    const mdMatch = /^(\d{2})-(\d{2})$/.exec(s);
+    const m = fullMatch ? Number(fullMatch[1]) : (mdMatch ? Number(mdMatch[1]) : 0);
+    const d = fullMatch ? Number(fullMatch[2]) : (mdMatch ? Number(mdMatch[2]) : 0);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return fallback;
+  }
+
+  function slugifyFlowerId(name, idx = 0) {
+    const base = String(name || 'cicek')
+      .toLowerCase()
+      .replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i')
+      .replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24);
+    return base || `cicek_${idx + 1}`;
+  }
+
+  function sanitizeFlowerItem(raw, idx = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim().slice(0, 64);
+    if (!name) return null;
+    const icon = String(raw.icon || '🌸').trim().slice(0, 6) || '🌸';
+    const start = sanitizeMmDd(raw.start, '04-01');
+    const peak = sanitizeMmDd(raw.peak, start);
+    const end = sanitizeMmDd(raw.end, peak);
+    const validLevels = ['Düşük', 'Az', 'Orta', 'Yüksek', 'Çok yüksek'];
+    const normLevel = (v, fb) => {
+      const s = String(v || '').trim();
+      const found = validLevels.find((lv) => lv.toLowerCase() === s.toLowerCase());
+      return found || (s ? s.slice(0, 18) : fb);
+    };
+    const id = String(raw.id || '').trim().slice(0, 40) || slugifyFlowerId(name, idx);
+    return {
+      id,
+      icon,
+      name,
+      start,
+      peak,
+      end,
+      nectar: normLevel(raw.nectar, 'Orta'),
+      pollen: normLevel(raw.pollen, 'Orta'),
+      note: String(raw.note || '').trim().slice(0, 180)
+    };
+  }
+
   function resolveFloraProfile(settings) {
     const s = settings || {};
+    const custom = s.customFlora;
+    if (custom && Array.isArray(custom.flowers) && custom.flowers.length > 0) {
+      const cleanFlowers = custom.flowers.map((f, i) => sanitizeFlowerItem(f, i)).filter(Boolean);
+      if (cleanFlowers.length > 0) {
+        return {
+          label: custom.profileLabel || 'Özel Çiçek Takvimim',
+          flowers: cleanFlowers,
+          isCustom: true,
+          customSource: custom.source === 'ai' ? 'ai' : 'manual',
+          updatedAt: custom.updatedAt || '',
+          locationKey: custom.locationKey || ''
+        };
+      }
+    }
     const region = String(s.region || 'marmara').toLowerCase();
     const city = String(s.city || '').toLowerCase();
     const dist = String(s.district || '').toLowerCase();
@@ -100,12 +165,72 @@
 
     if (region === 'marmara' || /bursa|yalova|kocaeli|sakarya|balıkesir|balikesir|bilecik|istanbul|silivri|tekirdağ|tekirdag|edirne|kırklareli|kirklareli/.test(combo)) {
       if (/bursa|yalova|kocaeli|sakarya|gölcük|golcuk|osmangazi|izmit|balıkesir|balikesir|bilecik/.test(combo)) {
-        return FLORA_PROFILES.bursa_east_marmara;
+        return { ...FLORA_PROFILES.bursa_east_marmara, isCustom: false, customSource: 'default', updatedAt: '' };
       }
-      return FLORA_PROFILES.trakya_silivri;
+      return { ...FLORA_PROFILES.trakya_silivri, isCustom: false, customSource: 'default', updatedAt: '' };
     }
-    if (FLORA_PROFILES[region]) return FLORA_PROFILES[region];
-    return FLORA_PROFILES.bursa_east_marmara;
+    if (FLORA_PROFILES[region]) {
+      return { ...FLORA_PROFILES[region], isCustom: false, customSource: 'default', updatedAt: '' };
+    }
+    return { ...FLORA_PROFILES.bursa_east_marmara, isCustom: false, customSource: 'default', updatedAt: '' };
+  }
+
+  function buildFloraResearchPrompt({ city = '', district = '', label = '', altitudeMeters = null, lat = null, lon = null } = {}) {
+    const locParts = [district, city].filter(Boolean).join(', ');
+    const locName = label || locParts || 'Bursa, Türkiye';
+    const altLine = altitudeMeters != null ? `Rakım: yaklaşık ${Math.round(Number(altitudeMeters))} metre.` : '';
+    const coordLine = (lat != null && lon != null) ? `Koordinat: ${Number(lat).toFixed(4)}, ${Number(lon).toFixed(4)}.` : '';
+    return [
+      `Sen Türkiye florası ve arıcılık konusunda uzman bir botanik danışmanısın.`,
+      `Aşağıdaki konumda GERÇEKTEN yetişen ve arıların aktif olarak nektar/polen topladığı 7 ila 10 adet önemli bitki, ağaç veya kır çiçeğini kronolojik sırayla listele:`,
+      `Konum: ${locName}`,
+      altLine,
+      coordLine,
+      `Sadece geçerli JSON döndür (başka açıklama veya markdown ekleme). JSON şeması:`,
+      `{`,
+      `  "profileLabel": "${locName}${altitudeMeters != null ? ` (${Math.round(Number(altitudeMeters))} m)` : ''}",`,
+      `  "flowers": [`,
+      `    {`,
+      `      "icon": "tek emoji",`,
+      `      "name": "Bitki / Çiçek Türkçe adı",`,
+      `      "start": "AA-GG (örn: 03-15)",`,
+      `      "peak": "AA-GG (örn: 04-02)",`,
+      `      "end": "AA-GG (örn: 04-20)",`,
+      `      "nectar": "Düşük | Az | Orta | Yüksek | Çok yüksek",`,
+      `      "pollen": "Düşük | Az | Orta | Yüksek | Çok yüksek",`,
+      `      "note": "Bu bölge için 1 kısa pratik arıcılık notu (besleme/oğul/ilaçlama vb.)"`,
+      `    }`,
+      `  ]`,
+      `}`,
+      `Kurallar:`,
+      `- Sadece bu iklim, ilçe ve rakımda gerçekten bulunan türleri yaz (örneğin Akdeniz olmayan yerde narenciye yazma; kestane/ıhlamur/ayçiçeği/püren/kekik/geven/çam salgı balı gibi gerçek yerel kaynakları seç).`,
+      `- Tarihleri bu rakımı dikkate alarak gerçekçi AA-GG formatında ver.`
+    ].filter(Boolean).join('\n');
+  }
+
+  function parseFloraResearchResponse(rawText, fallbackLabel = 'Yerel Flora') {
+    const clean = String(rawText || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+    const json = JSON.parse(clean);
+    const list = Array.isArray(json.flowers) ? json.flowers : [];
+    const seenIds = new Set();
+    const flowers = [];
+    list.forEach((item, idx) => {
+      const f = sanitizeFlowerItem(item, idx);
+      if (!f) return;
+      let uid = f.id;
+      let n = 2;
+      while (seenIds.has(uid)) { uid = `${f.id}_${n}`; n += 1; }
+      seenIds.add(uid);
+      flowers.push({ ...f, id: uid });
+    });
+    if (flowers.length === 0) {
+      throw new Error('Yapay zeka geçerli çiçek listesi döndürmedi.');
+    }
+    flowers.sort((a, b) => a.start.localeCompare(b.start));
+    return {
+      profileLabel: String(json.profileLabel || fallbackLabel).trim().slice(0, 80) || fallbackLabel,
+      flowers: flowers.slice(0, 14)
+    };
   }
 
   function todayIsoLocal() {
@@ -174,7 +299,7 @@
     const today = todayOverride || todayIsoLocal();
     const curYear = Number(today.slice(0, 4));
     const profile = resolveFloraProfile(settings);
-    const altShift = computeAltitudeShiftDays(settings);
+    const altShift = profile.isCustom ? 0 : computeAltitudeShiftDays(settings);
     const curShift = Math.max(-18, Math.min(24, Number(climateShiftDays || 0)));
 
     const items = profile.flowers.map((fl) => {
@@ -272,6 +397,9 @@
 
     return {
       profileLabel: profile.label,
+      isCustom: Boolean(profile.isCustom),
+      customSource: profile.customSource || 'default',
+      updatedAt: profile.updatedAt || '',
       altShift,
       climateShiftDays: curShift,
       items,
@@ -497,6 +625,10 @@
 
   const api = {
     FLORA_PROFILES,
+    sanitizeMmDd,
+    sanitizeFlowerItem,
+    buildFloraResearchPrompt,
+    parseFloraResearchResponse,
     resolveFloraProfile,
     weatherCodeToMeta,
     formatDayMonthTr,

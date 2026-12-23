@@ -224,6 +224,20 @@ async function testDesktopApp() {
   assert.strictEqual(FL.evaluateBeeActivity({ tempC: 25, windKmh: 6, precipMm: 0, hour: 12 }).label, 'yoğun çalışıyor');
   assert.ok(main.innerHTML.includes('Arılar') && main.innerHTML.includes('Çiçekler'), 'Desktop dashboard should include Arılar and Çiçekler status tiles');
 
+  // Test customFlora override & AI prompt/parser helpers
+  const promptText = FL.buildFloraResearchPrompt({ city: 'Bursa', district: 'Osmangazi', altitudeMeters: 146 });
+  assert.ok(promptText.includes('Osmangazi') && promptText.includes('146'), 'buildFloraResearchPrompt must include location and altitude');
+  const parsedFlora = FL.parseFloraResearchResponse('```json\n{"profileLabel":"Osmangazi Özel","flowers":[{"icon":"🌿","name":"Kekik","start":"05-10","peak":"06-01","end":"06-25","nectar":"Yüksek","pollen":"Orta","note":"Dağ eteği"}]}\n```');
+  assert.strictEqual(parsedFlora.profileLabel, 'Osmangazi Özel');
+  assert.strictEqual(parsedFlora.flowers.length, 1);
+  const customProf = FL.resolveFloraProfile({ region: 'marmara', city: 'Bursa', customFlora: { profileLabel: 'Benim Listem', source: 'manual', flowers: parsedFlora.flowers } });
+  assert.strictEqual(customProf.isCustom, true);
+  assert.strictEqual(customProf.label, 'Benim Listem');
+  assert.strictEqual(customProf.flowers[0].name, 'Kekik');
+
+  const aiVision = require(path.join(rootDir, 'src', 'aiVision.js'));
+  assert.strictEqual(typeof aiVision.researchRegionalFloraWithGemini, 'function', 'aiVision must export researchRegionalFloraWithGemini');
+
   // Test desktop flora tab render
   const floraNav = sandbox.document.getElementById('__flora_check');
   assert.ok(fs.readFileSync(path.join(rootDir, 'src', 'index.html'), 'utf8').includes('data-tab="flora"'), 'Desktop sidebar must include flora tab');
@@ -263,7 +277,7 @@ async function testMobileApp() {
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
   assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.0'), 'Mobile home should display version v1.7.0');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.1'), 'Mobile home should display version v1.7.1');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');

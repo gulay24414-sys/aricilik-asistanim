@@ -1,5 +1,6 @@
 (function () {
-  const MOBILE_VERSION = '1.7.0';
+  const MOBILE_VERSION = '1.7.1';
+  const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const FL = (typeof window !== 'undefined' && window.ARICILIK_FLORA) || {};
@@ -130,6 +131,7 @@
     weatherDaily: [],
     climateShiftDays: 0,
     climateShiftSource: '',
+    floraResearchLoading: false,
     themePref: loadThemePref()
   };
 
@@ -1009,6 +1011,190 @@
     `;
   }
 
+  function getMobActiveFloraCopy() {
+    const settings = (mState.data && mState.data.settings) || {};
+    const prof = FL.resolveFloraProfile ? FL.resolveFloraProfile(settings) : { label: 'Yerel Flora', flowers: [] };
+    return {
+      label: prof.label || 'Yerel Flora',
+      flowers: (prof.flowers || []).map((f) => ({
+        id: f.id,
+        icon: f.icon || '🌸',
+        name: f.name,
+        start: f.start,
+        peak: f.peak,
+        end: f.end,
+        nectar: f.nectar || 'Orta',
+        pollen: f.pollen || 'Orta',
+        note: f.note || ''
+      }))
+    };
+  }
+
+  function saveMobCustomFlora(customFlora) {
+    if (!mState.data) mState.data = {};
+    if (!mState.data.settings) mState.data.settings = {};
+    mState.data.settings.customFlora = customFlora;
+    saveLocal();
+    queueMutation('settingsPatch', { customFlora });
+    render();
+  }
+
+  function openMobFlowerEditModal(flowerId = '') {
+    const copy = getMobActiveFloraCopy();
+    const existing = flowerId ? copy.flowers.find((f) => f.id === flowerId) : null;
+    const isEdit = Boolean(existing);
+    const val = existing || { icon: '🌸', name: '', start: '04-01', peak: '04-20', end: '05-10', nectar: 'Orta', pollen: 'Orta', note: '' };
+    const levels = ['Düşük', 'Az', 'Orta', 'Yüksek', 'Çok yüksek'];
+    openModal(isEdit ? `✏️ ${val.name}` : '➕ Çiçek / Bitki Ekle', `
+      <form id="mobFlowerEditForm">
+        <div style="display:grid; grid-template-columns:72px 1fr; gap:8px;">
+          <div class="m-field"><label>Simge</label><input type="text" name="icon" value="${esc(val.icon)}" maxlength="6" style="text-align:center; font-size:18px;" /></div>
+          <div class="m-field"><label>Çiçek / Bitki Adı</label><input type="text" name="name" value="${esc(val.name)}" placeholder="Örn: Kekik, Kestane..." required /></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+          <div class="m-field"><label>Başlar</label><input type="text" name="start" value="${esc(val.start)}" placeholder="04-01" required /></div>
+          <div class="m-field"><label>Zirve</label><input type="text" name="peak" value="${esc(val.peak)}" placeholder="04-20" required /></div>
+          <div class="m-field"><label>Biter</label><input type="text" name="end" value="${esc(val.end)}" placeholder="05-10" required /></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="m-field"><label>Nektar</label><select name="nectar">${levels.map((lv) => `<option value="${lv}" ${val.nectar === lv ? 'selected' : ''}>${lv}</option>`).join('')}</select></div>
+          <div class="m-field"><label>Polen</label><select name="pollen">${levels.map((lv) => `<option value="${lv}" ${val.pollen === lv ? 'selected' : ''}>${lv}</option>`).join('')}</select></div>
+        </div>
+        <div class="m-field"><label>Kısa Not</label><input type="text" name="note" value="${esc(val.note)}" placeholder="Örn: Teşvik beslemesi kesilir." /></div>
+        <div class="m-sub" style="margin-bottom:8px;">Tarih biçimi: <strong>AA-GG</strong> (ör. 15 Nisan → <code>04-15</code>)</div>
+        <button type="submit" class="m-btn m-btn-primary m-btn-block">💾 ${isEdit ? 'Güncelle & Eşitle' : 'Listeye Ekle & Eşitle'}</button>
+      </form>
+    `);
+    const form = document.getElementById('mobFlowerEditForm');
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const item = FL.sanitizeFlowerItem({
+          id: existing ? existing.id : '',
+          icon: fd.get('icon'),
+          name: fd.get('name'),
+          start: fd.get('start'),
+          peak: fd.get('peak'),
+          end: fd.get('end'),
+          nectar: fd.get('nectar'),
+          pollen: fd.get('pollen'),
+          note: fd.get('note')
+        }, copy.flowers.length);
+        if (!item) { showToast('Geçerli bir çiçek adı yazın.'); return; }
+        const nextFlowers = isEdit
+          ? copy.flowers.map((f) => (f.id === existing.id ? item : f))
+          : [...copy.flowers, item];
+        nextFlowers.sort((a, b) => a.start.localeCompare(b.start));
+        const s = (mState.data && mState.data.settings) || {};
+        const locLabel = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || copy.label;
+        saveMobCustomFlora({
+          profileLabel: (s.customFlora && s.customFlora.profileLabel) || locLabel,
+          source: 'manual',
+          locationKey: `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase(),
+          updatedAt: new Date().toISOString(),
+          flowers: nextFlowers
+        });
+        closeModal();
+        showToast(isEdit ? `"${item.name}" güncellendi!` : `"${item.name}" eklendi!`);
+      };
+    }
+  }
+
+  async function researchMobFloraWithAi(silent = false) {
+    if (mState.floraResearchLoading) return false;
+    if (!navigator.onLine) {
+      if (!silent) showToast('Çiçek araştırması için internet bağlantısı gerekiyor.');
+      return false;
+    }
+    const s = (mState.data && mState.data.settings) || {};
+    const payload = {
+      city: s.city || '',
+      district: s.district || '',
+      label: s.customLocationLabel || '',
+      altitudeMeters: s.realAltitudeMeters != null ? Number(s.realAltitudeMeters) : null,
+      lat: s.lat != null ? Number(s.lat) : null,
+      lon: s.lon != null ? Number(s.lon) : null
+    };
+    const locLabel = payload.label || [payload.district, payload.city].filter(Boolean).join(', ') || 'Bursa';
+    mState.floraResearchLoading = true;
+    render();
+    if (!silent) showToast(`🤖 "${locLabel}" florası araştırılıyor...`);
+    try {
+      let result = null;
+      // 1. Önce yerel masaüstü sunucusu varsa onu dene
+      try {
+        const base = (mState.serverUrl || window.location.origin || '').replace(/\/+$/, '');
+        if (/^https?:\/\//i.test(base) && !base.includes('github.io')) {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
+          const res = await fetch(`${base}/api/research-flora`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            ...(ctrl ? { signal: ctrl.signal } : {})
+          });
+          if (timer) clearTimeout(timer);
+          const j = await res.json();
+          if (j && j.ok && Array.isArray(j.flowers) && j.flowers.length > 0) result = j;
+        }
+      } catch (_pcErr) {}
+
+      // 2. Doğrudan Gemini API çağrısı
+      if (!result) {
+        const key = (s.geminiApiKey && String(s.geminiApiKey).trim()) || EMBEDDED_MOBILE_GEMINI_KEY;
+        if (!key) throw new Error('Yapay zeka API anahtarı tanımlı değil.');
+        const prompt = FL.buildFloraResearchPrompt(payload);
+        const attempts = [
+          { model: 'gemini-flash-latest', useThinkingZero: true, timeoutMs: 22000 },
+          { model: 'gemini-flash-lite-latest', useThinkingZero: false, timeoutMs: 24000 }
+        ];
+        let lastErr = null;
+        for (const att of attempts) {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), att.timeoutMs) : null;
+          try {
+            const generationConfig = { temperature: 0.2, responseMimeType: 'application/json' };
+            if (att.useThinkingZero) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${att.model}:generateContent`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+              body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig }),
+              ...(ctrl ? { signal: ctrl.signal } : {})
+            });
+            if (timer) clearTimeout(timer);
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const pj = await r.json();
+            const txt = (pj.candidates && pj.candidates[0] && pj.candidates[0].content && pj.candidates[0].content.parts && pj.candidates[0].content.parts[0] && pj.candidates[0].content.parts[0].text) || '';
+            const parsed = FL.parseFloraResearchResponse(txt, locLabel);
+            result = { ok: true, ...parsed };
+            break;
+          } catch (e) {
+            if (timer) clearTimeout(timer);
+            lastErr = e;
+          }
+        }
+        if (!result) throw lastErr || new Error('Gemini yanıt vermedi.');
+      }
+
+      saveMobCustomFlora({
+        profileLabel: result.profileLabel || locLabel,
+        source: 'ai',
+        locationKey: `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase(),
+        updatedAt: new Date().toISOString(),
+        flowers: result.flowers
+      });
+      if (!silent) showToast(`✅ "${result.profileLabel}" için ${result.flowers.length} yerel çiçek güncellendi!`);
+      return true;
+    } catch (err) {
+      if (!silent) showToast('Araştırma başarısız: ' + (err.message || 'Bağlantı hatası'));
+      return false;
+    } finally {
+      mState.floraResearchLoading = false;
+      render();
+    }
+  }
+
   function renderFloraTab() {
     const settings = (mState.data && mState.data.settings) || {};
     const locTxt = settings.customLocationLabel || [settings.district, settings.city].filter(Boolean).join(', ') || 'Konum Ayarlı';
@@ -1016,13 +1202,16 @@
     const shiftDays = Number(mState.climateShiftDays || 0);
     const flora = FL.computeFlowerTimeline
       ? FL.computeFlowerTimeline(settings, null, shiftDays)
-      : { profileLabel: 'Marmara', altShift: 0, climateShiftDays: 0, items: [] };
+      : { profileLabel: 'Marmara', isCustom: false, customSource: 'default', altShift: 0, climateShiftDays: 0, items: [] };
     const weekStrip = FL.computeWeeklyFlowStrip
       ? FL.computeWeeklyFlowStrip(mState.weatherDaily || [], settings, shiftDays)
       : [];
     const fmtDm = FL.formatDayMonthTr || ((iso) => iso || '—');
     const diffBadgeCls = shiftDays > 0 ? '' : shiftDays < 0 ? 'early' : 'same';
     const diffBadgeTxt = shiftDays > 0 ? `${shiftDays} gün geç` : shiftDays < 0 ? `${Math.abs(shiftDays)} gün erken` : 'Geçen yılla aynı';
+    const srcTxt = flora.isCustom
+      ? (flora.customSource === 'ai' ? '🤖 Yapay Zeka Listesi' : '✏️ Özel Liste')
+      : '📋 Bölge Şablonu';
 
     return `
       <div class="m-card" style="background:linear-gradient(135deg, #f59e0b 0%, #ea580c 100%); color:#fff; border:none;">
@@ -1034,6 +1223,12 @@
           <button type="button" class="m-btn m-btn-sm" id="btnMobFloraLoc" style="background:rgba(255,255,255,0.22); color:#fff; border-color:rgba(255,255,255,0.35);">📍 Konum</button>
         </div>
         <div style="font-size:11.5px; opacity:0.95; font-weight:700;">Profil: ${esc(flora.profileLabel)}</div>
+        <span class="m-flora-src-pill">${srcTxt}</span>
+        <div class="m-flora-toolbar">
+          <button type="button" class="m-btn m-btn-sm" id="btnMobResearchFlora" ${mState.floraResearchLoading ? 'disabled' : ''} style="background:#fff; color:#c2410c; border:none;">${mState.floraResearchLoading ? '🤖 Araştırılıyor...' : '🤖 AI ile Araştır'}</button>
+          <button type="button" class="m-btn m-btn-sm" id="btnMobAddFlower" style="background:rgba(255,255,255,0.22); color:#fff; border-color:rgba(255,255,255,0.38);">+ Çiçek Ekle</button>
+          ${flora.isCustom ? '<button type="button" class="m-btn m-btn-sm" id="btnMobResetFlora" style="background:rgba(255,255,255,0.18); color:#fff; border-color:rgba(255,255,255,0.35);">↺ Varsayılan</button>' : ''}
+        </div>
       </div>
 
       ${flora.items.map((fl) => `
@@ -1055,6 +1250,10 @@
             <div>Biter<strong>${esc(fmtDm(fl.endIso))}</strong></div>
           </div>
           <div style="margin-top:8px; font-size:11.5px; color:var(--muted);">${esc(fl.note)}</div>
+          <div class="m-flora-card-actions">
+            <button type="button" class="m-btn m-btn-sm" data-mob-edit-flower="${esc(fl.id)}">✏️ Düzenle</button>
+            <button type="button" class="m-btn m-btn-sm m-btn-red" data-mob-del-flower="${esc(fl.id)}">🗑️</button>
+          </div>
         </div>
       `).join('')}
 
@@ -2497,6 +2696,43 @@
     });
     const btnMobFloraLoc = document.getElementById('btnMobFloraLoc');
     if (btnMobFloraLoc) btnMobFloraLoc.onclick = () => navigateMobileTab('location');
+    const btnMobResearchFlora = document.getElementById('btnMobResearchFlora');
+    if (btnMobResearchFlora) btnMobResearchFlora.onclick = () => researchMobFloraWithAi(false);
+    const btnMobAddFlower = document.getElementById('btnMobAddFlower');
+    if (btnMobAddFlower) btnMobAddFlower.onclick = () => openMobFlowerEditModal('');
+    const btnMobResetFlora = document.getElementById('btnMobResetFlora');
+    if (btnMobResetFlora) {
+      btnMobResetFlora.onclick = () => {
+        if (!confirm('Özel / AI çiçek listeniz sıfırlanıp bölge varsayılanına dönülsün mü?')) return;
+        saveMobCustomFlora(null);
+        showToast('Bölge varsayılan çiçek listesine dönüldü.');
+      };
+    }
+    document.querySelectorAll('[data-mob-edit-flower]').forEach((btn) => {
+      btn.onclick = () => openMobFlowerEditModal(btn.getAttribute('data-mob-edit-flower'));
+    });
+    document.querySelectorAll('[data-mob-del-flower]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute('data-mob-del-flower');
+        const copy = getMobActiveFloraCopy();
+        const target = copy.flowers.find((f) => f.id === id);
+        if (!target) return;
+        if (copy.flowers.length <= 1) {
+          showToast('Listede en az 1 çiçek kalmalıdır.');
+          return;
+        }
+        if (!confirm(`"${target.name}" listeden silinsin mi?`)) return;
+        const s = (mState.data && mState.data.settings) || {};
+        saveMobCustomFlora({
+          profileLabel: (s.customFlora && s.customFlora.profileLabel) || copy.label,
+          source: 'manual',
+          locationKey: `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase(),
+          updatedAt: new Date().toISOString(),
+          flowers: copy.flowers.filter((f) => f.id !== id)
+        });
+        showToast(`"${target.name}" silindi.`);
+      };
+    });
     const back = document.getElementById('btnBackHives');
     if (back) back.onclick = () => { mState.selectedHiveId = null; render(); };
 
@@ -2638,6 +2874,7 @@
         };
       }
       if (!mState.data.settings) mState.data.settings = {};
+      const prevLocKey = `${mState.data.settings.district || ''}|${mState.data.settings.city || ''}|${mState.data.settings.customLocationLabel || ''}`.toLowerCase();
       const patch = {
         customLocationLabel: label,
         lat: Number(lat),
@@ -2650,10 +2887,14 @@
         patch.altitude = elev >= 1000 ? 'yuksek' : elev >= 400 ? 'orta' : 'alcak';
       }
       Object.assign(mState.data.settings, patch);
+      const newLocKey = `${mState.data.settings.district || ''}|${mState.data.settings.city || ''}|${mState.data.settings.customLocationLabel || ''}`.toLowerCase();
       saveLocal();
       queueMutation('settingsPatch', patch);
       render();
       showToast(`Konum kaydedildi${elev != null ? ` (${elev} m rakım)` : ''}!`);
+      if (newLocKey !== prevLocKey) {
+        researchMobFloraWithAi(true).catch(() => {});
+      }
     }
 
     const btnAutoLoc = document.getElementById('btnMobAutoLocation');
@@ -2830,7 +3071,6 @@
 
     const btnRunMobAnalysis = document.getElementById('btnRunMobAnalysis');
     if (btnRunMobAnalysis) {
-      const EMBEDDED_MOBILE_GEMINI_KEY = '';
       async function analyzePhotoDirectlyWithGemini(dataUrl, symptoms) {
         const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(String(dataUrl || ''));
         if (!m) throw new Error('Geçersiz fotoğraf verisi.');
