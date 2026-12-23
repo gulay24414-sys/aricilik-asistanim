@@ -1,6 +1,25 @@
 (function () {
-  const MOBILE_VERSION = '1.7.1';
+  const MOBILE_VERSION = '1.7.2';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
+  const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
+
+  function getStoredMobGeminiKey() {
+    try { return String(localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (_e) { return ''; }
+  }
+  function saveStoredMobGeminiKey(k) {
+    try {
+      const clean = String(k || '').trim();
+      if (clean) localStorage.setItem(GEMINI_KEY_STORAGE, clean);
+      else localStorage.removeItem(GEMINI_KEY_STORAGE);
+    } catch (_e) {}
+  }
+  function getEffectiveMobGeminiKey() {
+    const localKey = getStoredMobGeminiKey();
+    if (localKey) return localKey;
+    const s = (mState.data && mState.data.settings) || {};
+    if (s.geminiApiKey && String(s.geminiApiKey).trim()) return String(s.geminiApiKey).trim();
+    return EMBEDDED_MOBILE_GEMINI_KEY;
+  }
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const FL = (typeof window !== 'undefined' && window.ARICILIK_FLORA) || {};
@@ -1142,8 +1161,15 @@
 
       // 2. Doğrudan Gemini API çağrısı
       if (!result) {
-        const key = (s.geminiApiKey && String(s.geminiApiKey).trim()) || EMBEDDED_MOBILE_GEMINI_KEY;
-        if (!key) throw new Error('Yapay zeka API anahtarı tanımlı değil.');
+        const key = getEffectiveMobGeminiKey();
+        if (!key) {
+          if (!silent) {
+            mState.floraResearchLoading = false;
+            render();
+            openMobAiKeySetupModal(() => { researchMobFloraWithAi(false); });
+          }
+          return false;
+        }
         const prompt = FL.buildFloraResearchPrompt(payload);
         const attempts = [
           { model: 'gemini-flash-latest', useThinkingZero: true, timeoutMs: 22000 },
@@ -2005,6 +2031,45 @@
     `;
   }
 
+  function openMobAiKeySetupModal(onSaved) {
+    const curKey = getStoredMobGeminiKey();
+    openModal('🤖 Yapay Zeka (Gemini) Bağlantısı', `
+      <div class="m-alert" style="margin-bottom:10px;">
+        <h4>Telefonda Doğrudan AI Anahtarı Yok</h4>
+        <p>Güvenlik nedeniyle web sürümünde ortak API anahtarı açık olarak tutulmaz. İki kolay yolunuz var:</p>
+      </div>
+      <div style="font-size:12.5px; line-height:1.5; margin-bottom:12px;">
+        <strong>1) Anahtar girmeden (En kolay):</strong> Bilgisayar programından <b>Çiçekler → 🤖 AI ile Araştır</b>'a basın; bulunan çiçek listesi bulut eşitlemeyle telefonunuza otomatik gelir.<br><br>
+        <strong>2) Bilgisayar kapalıyken telefondan:</strong> Ücretsiz Google AI Studio (<code>aistudio.google.com</code>) anahtarınızı aşağıya bir kez yapıştırın. Yalnızca bu telefonda saklanır.
+      </div>
+      <form id="mobAiKeyModalForm">
+        <div class="m-field">
+          <label>Gemini API Anahtarı</label>
+          <input type="password" id="mobAiKeyModalInput" value="${esc(curKey)}" placeholder="AIza..." autocomplete="off" />
+        </div>
+        <div class="m-actions-row">
+          <button type="submit" class="m-btn m-btn-primary m-btn-block">💾 Kaydet & Hemen Araştır</button>
+        </div>
+      </form>
+    `);
+    const form = document.getElementById('mobAiKeyModalForm');
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('mobAiKeyModalInput');
+        const val = inp ? inp.value.trim() : '';
+        if (!val) {
+          showToast('Lütfen geçerli bir Gemini API anahtarı girin.');
+          return;
+        }
+        saveStoredMobGeminiKey(val);
+        closeModal();
+        showToast('Gemini API anahtarı bu telefona kaydedildi!');
+        if (typeof onSaved === 'function') onSaved();
+      };
+    }
+  }
+
   function renderSettingsTab() {
     const cloudCfg = loadCloudCfg();
     const isCloud = CS.isConfigured && CS.isConfigured(cloudCfg);
@@ -2054,6 +2119,19 @@
         <div class="m-actions-row" style="margin-top:10px;">
           <button type="button" class="m-btn m-btn-primary" id="btnOpenThemeFromSync">🎨 Tema & Gece Modu</button>
           <button type="button" class="m-btn" id="btnMobSettingsNotify">🔔 Arka Plan Bildirimi (${esc(notifPerm)})</button>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3>🤖 Yapay Zeka (Gemini API Anahtarı)</h3>
+        <p class="m-sub">Fotoğraf analizi ve bölgesel çiçek araştırmasını telefonunuzdan bilgisayar kapalıyken çalıştırmak için ücretsiz Google AI Studio anahtarınızı kaydedin. Yalnızca bu telefonda saklanır.</p>
+        <div class="m-field" style="margin-top:8px;">
+          <label>Durum: <strong>${getEffectiveMobGeminiKey() ? '🟢 Tanımlı (Hazır)' : '⚪ Henüz eklenmedi'}</strong></label>
+          <input type="password" id="mobGeminiKeyInput" value="${esc(getStoredMobGeminiKey())}" placeholder="AIza..." autocomplete="off" />
+        </div>
+        <div class="m-actions-row">
+          <button type="button" class="m-btn m-btn-primary" id="btnSaveMobGeminiKey">💾 Anahtarı Kaydet</button>
+          ${getStoredMobGeminiKey() ? '<button type="button" class="m-btn m-btn-red" id="btnClearMobGeminiKey">Sil</button>' : ''}
         </div>
       </div>
 
@@ -3099,7 +3177,7 @@
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                'x-goog-api-key': EMBEDDED_MOBILE_GEMINI_KEY
+                'x-goog-api-key': getEffectiveMobGeminiKey()
               },
               body: JSON.stringify({
                 contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }] }],
@@ -3535,6 +3613,25 @@
     if (btnMobSettingsNotify) {
       // Kullanıcı tıklama jestini kaybetmemek için setTimeout kullanmadan doğrudan çağır
       btnMobSettingsNotify.onclick = () => { handleEnableNotificationsFlow(); };
+    }
+    const btnSaveMobGeminiKey = document.getElementById('btnSaveMobGeminiKey');
+    if (btnSaveMobGeminiKey) {
+      btnSaveMobGeminiKey.onclick = () => {
+        const inp = document.getElementById('mobGeminiKeyInput');
+        const val = inp ? inp.value.trim() : '';
+        if (!val) { showToast('Lütfen bir Gemini API anahtarı girin.'); return; }
+        saveStoredMobGeminiKey(val);
+        showToast('Gemini API anahtarı bu telefona kaydedildi!');
+        render();
+      };
+    }
+    const btnClearMobGeminiKey = document.getElementById('btnClearMobGeminiKey');
+    if (btnClearMobGeminiKey) {
+      btnClearMobGeminiKey.onclick = () => {
+        saveStoredMobGeminiKey('');
+        showToast('Kayıtlı API anahtarı temizlendi.');
+        render();
+      };
     }
 
     const btnBannerInstall = document.getElementById('btnBannerInstall');
