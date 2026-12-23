@@ -4,6 +4,8 @@
   const CLOUD_MOBILE_BASE_URL = 'https://gulay24414-sys.github.io/aricilik-asistanim/';
   const DEFAULT_SUPABASE_URL = 'https://xqhizgzgoqofygwslnpx.supabase.co';
   const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhxaGl6Z3pnb3FvZnlnd3NsbnB4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjMzMjUsImV4cCI6MjExMjkzOTMyNX0.-dIaq4rPR2Ky6AhGhg3maLO5YZx7jzLPCcFoR4OMuRg';
+  const VAPID_PUBLIC_KEY = 'BD1grtPB6upwaHujqcpuPhAe6aiOnRsCP-rQGMU5l0dFab0ILJT2MWmlo-lljk4rvqEwTPD1r9UhAQLr-bRreHc';
+  const PUSH_KEY_PREFIX = '__push__:';
 
   function normalizeBaseUrl(url) {
     return String(url || '').trim().replace(/\/+$/, '');
@@ -115,13 +117,61 @@
     return null;
   }
 
+  async function loadPushMeta(cfg) {
+    if (!isConfigured(cfg)) return { ok: false, skipped: true, error: 'Bulut eşitleme ayarları eksik.' };
+    const pushCfg = { ...cfg, syncCode: `${PUSH_KEY_PREFIX}${String(cfg.syncCode).trim()}` };
+    const res = await pullFromSupabase(pushCfg);
+    if (!res.ok) return res;
+    const meta = (res.data && typeof res.data === 'object') ? res.data : {};
+    return {
+      ok: true,
+      meta: {
+        syncCode: String(cfg.syncCode).trim(),
+        subscriptions: Array.isArray(meta.subscriptions) ? meta.subscriptions : [],
+        lastSent: (meta.lastSent && typeof meta.lastSent === 'object') ? meta.lastSent : {},
+        updatedAt: meta.updatedAt || null
+      }
+    };
+  }
+
+  async function savePushSubscription(cfg, subscriptionJson) {
+    if (!isConfigured(cfg)) return { ok: false, skipped: true, error: 'Arılık Eşitleme Kodu ayarlı değil.' };
+    if (!subscriptionJson || !subscriptionJson.endpoint) {
+      return { ok: false, error: 'Geçersiz push aboneliği.' };
+    }
+    const baseCode = String(cfg.syncCode).trim();
+    const existing = await loadPushMeta(cfg);
+    if (!existing.ok) return existing;
+    const subs = existing.meta.subscriptions.filter((s) => s && s.endpoint && s.endpoint !== subscriptionJson.endpoint);
+    subs.push({
+      endpoint: subscriptionJson.endpoint,
+      expirationTime: subscriptionJson.expirationTime || null,
+      keys: subscriptionJson.keys || {},
+      updatedAt: new Date().toISOString()
+    });
+    const nextMeta = {
+      syncCode: baseCode,
+      subscriptions: subs.slice(-10),
+      lastSent: existing.meta.lastSent || {},
+      updatedAt: new Date().toISOString()
+    };
+    const pushCfg = { ...cfg, syncCode: `${PUSH_KEY_PREFIX}${baseCode}` };
+    const saveRes = await pushToSupabase(pushCfg, nextMeta);
+    if (!saveRes.ok) return saveRes;
+    return { ok: true, count: nextMeta.subscriptions.length };
+  }
+
   const api = {
     CLOUD_MOBILE_BASE_URL,
     DEFAULT_SUPABASE_URL,
     DEFAULT_SUPABASE_ANON_KEY,
+    VAPID_PUBLIC_KEY,
+    PUSH_KEY_PREFIX,
     isConfigured,
     pushToSupabase,
     pullFromSupabase,
+    loadPushMeta,
+    savePushSubscription,
     buildCloudMobileLink,
     parseCloudConfigFromUrl
   };

@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.6.8';
+  const MOBILE_VERSION = '1.6.9';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
@@ -107,6 +107,8 @@
     tab: 'home',
     navStack: [{ tab: 'home', hiveId: null }],
     selectedHiveId: null,
+    pushStatus: (typeof localStorage !== 'undefined' && localStorage.getItem('aricilik_push_active') === '1') ? 'active' : 'pending',
+    pushError: '',
     data: null,
     queue: [],
     serverUrl: window.location.origin,
@@ -1427,6 +1429,85 @@
     try { localStorage.setItem('aricilik_mob_dismissed_alerts', JSON.stringify([...setObj].slice(-100))); } catch (_e) {}
   }
 
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = window.atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function arrayBufToBase64Url(buf) {
+    if (!buf) return '';
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return window.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  async function ensureWebPushSubscription(silent = true) {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      mState.pushStatus = 'unsupported';
+      return { ok: false, reason: 'Bu tarayıcı/adres arka plan bildirimini (Web Push) desteklemiyor.' };
+    }
+    if (Notification.permission !== 'granted') {
+      mState.pushStatus = 'pending';
+      return { ok: false, reason: 'Bildirim izni verilmedi.' };
+    }
+    const cloudCfg = loadCloudCfg();
+    if (!CS.isConfigured || !CS.isConfigured(cloudCfg) || !CS.VAPID_PUBLIC_KEY || !CS.savePushSubscription) {
+      mState.pushStatus = 'no-code';
+      return { ok: false, reason: 'Arka plan bildirimi için Ayarlar sekmesinde Arılık Eşitleme Kodunuzu kaydedin.' };
+    }
+    try {
+      let reg = await navigator.serviceWorker.getRegistration('./');
+      if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+      const readyReg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('Service Worker zaman aşımı')), 6000))
+      ]);
+      const targetReg = readyReg || reg;
+      let sub = await targetReg.pushManager.getSubscription();
+      if (sub && sub.options && sub.options.applicationServerKey) {
+        const curKey = arrayBufToBase64Url(sub.options.applicationServerKey);
+        if (curKey && curKey !== CS.VAPID_PUBLIC_KEY) {
+          await sub.unsubscribe().catch(() => {});
+          sub = null;
+        }
+      }
+      if (!sub) {
+        sub = await targetReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(CS.VAPID_PUBLIC_KEY)
+        });
+      }
+      const saveRes = await CS.savePushSubscription(cloudCfg, sub.toJSON());
+      if (!saveRes || !saveRes.ok) {
+        mState.pushStatus = 'error';
+        mState.pushError = (saveRes && saveRes.error) || 'Bulut kaydı başarısız';
+        return { ok: false, reason: mState.pushError };
+      }
+      mState.pushStatus = 'active';
+      mState.pushError = '';
+      try { localStorage.setItem('aricilik_push_active', '1'); } catch (_e) {}
+      if (!silent) showToast('🔔 Arka plan bildirimleri aktif edildi!');
+      return { ok: true };
+    } catch (err) {
+      mState.pushStatus = 'error';
+      mState.pushError = (err && err.message) || 'Push kaydı başarısız';
+      return { ok: false, reason: mState.pushError };
+    }
+  }
+
+  function getPushStatusLabel() {
+    if (mState.pushStatus === 'active') return '🟢 Aktif (uygulama kapalıyken de gelir)';
+    if (mState.pushStatus === 'no-code') return '⚠️ Eşitleme kodu gerekli (Ayarlar)';
+    if (mState.pushStatus === 'unsupported') return '⚠️ Desteklenmiyor (HTTPS veya ana ekrana kurulum gerekli)';
+    if (mState.pushStatus === 'error') return `⚠️ Hata: ${mState.pushError || 'tekrar deneyin'}`;
+    return '⚪ Kapalı (açmak için Bildirim İzni verin)';
+  }
+
   function renderAlertsTab() {
     const allAlerts = computeReminders();
     const dismissed = getDismissedAlertSet();
@@ -1456,8 +1537,11 @@
             <div class="m-sub">Görüldü yapmak için uyarıyı sağa/sola kaydırın veya ✓ Görüldü'ye basın</div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="m-btn m-btn-sm" id="btnEnableMobNotify">Bildirim İzni</button>
+            <button type="button" class="m-btn m-btn-sm" id="btnEnableMobNotify">${mState.pushStatus === 'active' ? '🔔 Aktif' : 'Bildirim İzni'}</button>
           </div>
+        </div>
+        <div style="margin-top:6px; font-size:11.5px; color:var(--muted);">
+          Arka plan bildirimi: <strong>${esc(getPushStatusLabel())}</strong>
         </div>
         ${dismissed.size > 0 ? `<button type="button" class="m-btn m-btn-sm" id="btnResetDismissedAlerts" style="margin-top:6px;">↺ Görülen Uyarıları Tekrar Göster (${dismissed.size})</button>` : ''}
       </div>
@@ -1551,10 +1635,13 @@
 
       <div class="m-card">
         <h3>🎨 Görünüm, Tema & Bildirimler</h3>
-        <div class="m-sub">Tema, gece modu, büyük yazı, sesli uyarı ve bildirim izinlerini buradan yönetin.</div>
+        <div class="m-sub">Tema, gece modu, büyük yazı, sesli uyarı ve arka plan bildirimlerini buradan yönetin.</div>
+        <div style="margin-top:6px; font-size:12px; color:var(--muted);">
+          Arka plan bildirimi: <strong>${esc(getPushStatusLabel())}</strong>
+        </div>
         <div class="m-actions-row" style="margin-top:10px;">
           <button type="button" class="m-btn m-btn-primary" id="btnOpenThemeFromSync">🎨 Tema & Gece Modu</button>
-          <button type="button" class="m-btn" id="btnMobSettingsNotify">🔔 Bildirim İzni (${esc(notifPerm)})</button>
+          <button type="button" class="m-btn" id="btnMobSettingsNotify">🔔 Arka Plan Bildirimi (${esc(notifPerm)})</button>
         </div>
       </div>
 
@@ -2898,10 +2985,12 @@
             : await Notification.requestPermission();
 
           if (perm === 'granted') {
-            const resNotif = await showSystemAlertNotification('🐝 Arıcılık Asistanım — Kritik Uyarı', summaryText);
+            const pushRes = await ensureWebPushSubscription(false);
+            const resNotif = await showSystemAlertNotification('🐝 Arıcılık Asistanım — Bildirimler Açık', pushRes.ok ? `Uygulama kapalıyken de bildirim alacaksınız. ${summaryText}` : summaryText);
             if (resNotif.ok) {
               playAlertBeep();
-              showToast('🔔 Bildirim telefon ekranına gönderildi!');
+              showToast(pushRes.ok ? '🔔 Arka plan bildirimleri aktif edildi!' : '🔔 Bildirim gönderildi! (' + (pushRes.reason || '') + ')');
+              render();
             } else {
               activateInAppAlerts(
                 `<p class="m-sub" style="margin-top:8px;">Durum: Güvenli Bağlantı = <b>${window.isSecureContext ? 'Açık' : 'Kapalı'}</b> · İzin = <b>${esc(Notification.permission)}</b> (${esc(resNotif.reason || 'SW hazır değil')}).</p>`
@@ -2940,7 +3029,7 @@
             supabaseAnonKey: cur.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || ''
           });
         }
-        syncWithDesktop(false);
+        syncWithDesktop(false).then(() => ensureWebPushSubscription(true));
       };
     }
     const btnMobSettingsNotify = document.getElementById('btnMobSettingsNotify');
@@ -3333,6 +3422,11 @@
     render();
     await syncWithDesktop(true);
     await fetchMobileWeatherForAlerts();
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      ensureWebPushSubscription(true).then(() => {
+        if (mState.tab === 'alerts' || mState.tab === 'settings') render();
+      });
+    }
     checkAndSendPhoneHomeAlerts();
     const tokenParam = params.get('t');
     const activeToken = mState.data && mState.data.settings && mState.data.settings.qrToken;

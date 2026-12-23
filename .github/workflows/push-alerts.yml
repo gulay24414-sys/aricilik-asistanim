@@ -1,0 +1,30 @@
+name: Send Background Web Push Alerts
+
+on:
+  schedule:
+    # 09:00, 12:00, 15:00, 18:00, 21:00 Turkey time (UTC+3)
+    - cron: '0 6,9,12,15,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install web-push
+        run: npm install --no-save web-push
+
+      - name: Check apiaries and send Web Push notifications
+        env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: node scripts/send-push-alerts.js

@@ -241,7 +241,13 @@ async function testMobileApp() {
   await new Promise((r) => setTimeout(r, 80));
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.6.8'), 'Mobile home should display version v1.6.8');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.6.9'), 'Mobile home should display version v1.6.9');
+  const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
+  assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
+  assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
+  const swRaw = fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'sw.js'), 'utf8');
+  assert.ok(swRaw.includes("addEventListener('push'"), 'sw.js must handle background push events');
+  assert.ok(sandbox.ARICILIK_CLOUD_SYNC.VAPID_PUBLIC_KEY && sandbox.ARICILIK_CLOUD_SYNC.VAPID_PUBLIC_KEY.length > 60, 'cloudSync must export VAPID_PUBLIC_KEY');
   console.log('PASS mobile app init & render');
 }
 

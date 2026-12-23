@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aricilik-mobile-v184';
+const CACHE_NAME = 'aricilik-mobile-v185';
 const ASSETS = [
   './',
   './index.html',
@@ -59,9 +59,45 @@ self.addEventListener('message', (event) => {
   }
 });
 
+self.addEventListener('push', (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch (_e) {
+      payload = { title: 'Arıcılık Asistanım', body: event.data.text() };
+    }
+  }
+  const title = payload.title || '🐝 Arıcılık Asistanım';
+  const body = payload.body || 'Yeni bir arılık uyarısı var. Detaylar için dokunun.';
+  const targetTab = payload.tab || 'alerts';
+  const targetUrl = payload.url || `./?tab=${encodeURIComponent(targetTab)}`;
+  const badgeCount = payload.badgeCount != null ? Number(payload.badgeCount) : null;
+
+  const tasks = [
+    self.registration.showNotification(title, {
+      body,
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      tag: payload.tag || 'aricilik-uyari',
+      renotify: true,
+      requireInteraction: payload.level === 'danger',
+      vibrate: [200, 100, 200],
+      data: { tab: targetTab, url: targetUrl }
+    })
+  ];
+  if (badgeCount != null && !Number.isNaN(badgeCount) && self.navigator && 'setAppBadge' in self.navigator) {
+    if (badgeCount > 0) tasks.push(self.navigator.setAppBadge(badgeCount).catch(() => {}));
+    else if ('clearAppBadge' in self.navigator) tasks.push(self.navigator.clearAppBadge().catch(() => {}));
+  }
+  event.waitUntil(Promise.all(tasks));
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetTab = (event.notification.data && event.notification.data.tab) || 'alerts';
+  const data = event.notification.data || {};
+  const targetTab = data.tab || 'alerts';
+  const targetUrl = data.url || `./?tab=${encodeURIComponent(targetTab)}`;
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       for (const c of list) {
@@ -71,7 +107,7 @@ self.addEventListener('notificationclick', (event) => {
           return;
         }
       }
-      if (clients.openWindow) return clients.openWindow(`./?tab=${encodeURIComponent(targetTab)}`);
+      if (clients.openWindow) return clients.openWindow(targetUrl);
     })
   );
 });
