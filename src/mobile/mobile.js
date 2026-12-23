@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.6.9';
+  const MOBILE_VERSION = '1.6.10';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
@@ -1461,13 +1461,16 @@
       return { ok: false, reason: 'Arka plan bildirimi için Ayarlar sekmesinde Arılık Eşitleme Kodunuzu kaydedin.' };
     }
     try {
-      let reg = await navigator.serviceWorker.getRegistration('./');
-      if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
       const readyReg = await Promise.race([
         navigator.serviceWorker.ready,
-        new Promise((_, rej) => setTimeout(() => rej(new Error('Service Worker zaman aşımı')), 6000))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('Service Worker zaman aşımı (sayfayı bir kez yenileyin)')), 12000))
       ]);
       const targetReg = readyReg || reg;
+      if (!targetReg || !targetReg.pushManager) {
+        mState.pushStatus = 'unsupported';
+        return { ok: false, reason: 'PushManager kullanılamıyor.' };
+      }
       let sub = await targetReg.pushManager.getSubscription();
       if (sub && sub.options && sub.options.applicationServerKey) {
         const curKey = arrayBufToBase64Url(sub.options.applicationServerKey);
@@ -2948,68 +2951,107 @@
     const btnRec = document.getElementById('btnToggleAudioRec');
     if (btnRec) btnRec.onclick = toggleAudioRecording;
 
+    function requestNotifPermissionSafe() {
+      return new Promise((resolve, reject) => {
+        try {
+          const maybePromise = Notification.requestPermission((result) => resolve(result));
+          if (maybePromise && typeof maybePromise.then === 'function') {
+            maybePromise.then(resolve).catch(reject);
+          }
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+
+    async function handleEnableNotificationsFlow() {
+      const alerts = computeReminders();
+      const summaryText = alerts.length > 0
+        ? `${alerts.length} aktif hatırlatmanız var: ${alerts[0].title}`
+        : 'Tüm biyolojik takvim ve kovan uyarıları takip ediliyor.';
+      const cloudCfg = loadCloudCfg();
+      const httpsUrl = CS.buildCloudMobileLink ? CS.buildCloudMobileLink(cloudCfg) : 'https://gulay24414-sys.github.io/aricilik-asistanim/';
+      const isHttpsNow = Boolean(window.location && window.location.protocol === 'https:');
+      const isSecureNow = Boolean(window.isSecureContext);
+
+      const activateInAppAlerts = (reasonHtml, titleText = '🔔 Bildirim Durumu') => {
+        localStorage.setItem('aricilik_inapp_alerts', '1');
+        if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+        openModal(
+          titleText,
+          `<div class="m-alert ${mState.pushStatus === 'active' ? 'success' : ''}">
+             <h4>${mState.pushStatus === 'active' ? 'Arka Plan Bildirimleri Aktif' : 'Uygulama İçi Hatırlatma Açıldı'}</h4>
+             <p>${esc(summaryText)}</p>
+           </div>
+           ${reasonHtml}
+           ${!isHttpsNow ? `<a href="${esc(httpsUrl)}" class="m-btn m-btn-primary m-btn-block" style="margin-top:10px; text-decoration:none;">🔒 Güvenli HTTPS Uygulamasını Aç</a>` : ''}
+           <button type="button" class="m-btn ${isHttpsNow ? 'm-btn-primary' : ''} m-btn-block" id="btnCloseNotifyInfo" style="margin-top:8px;">Tamam</button>`
+        );
+        const closeInfo = document.getElementById('btnCloseNotifyInfo');
+        if (closeInfo) closeInfo.onclick = closeModal;
+      };
+
+      if (!isHttpsNow && !isSecureNow) {
+        mState.pushStatus = 'unsupported';
+        activateInAppAlerts(
+          `<p class="m-sub" style="margin-top:8px;">Şu an eski yerel ağ adresindesiniz: <code>${esc(window.location.origin)}</code>.<br>Uygulama kapalıyken bildirim almak için aşağıdaki düğmeyle <b>HTTPS</b> uygulamasını açıp ana ekrana kurun.</p>`
+        );
+        render();
+        return;
+      }
+
+      if (!('Notification' in window)) {
+        mState.pushStatus = 'unsupported';
+        activateInAppAlerts(
+          `<p class="m-sub" style="margin-top:8px;">Bu tarayıcı penceresi bildirim API'sini desteklemiyor. iPhone'da sayfayı <b>Safari → Paylaş → Ana Ekrana Ekle</b> ile kurup ana ekrandan açın; Android'de Chrome ile kurun.</p>`
+        );
+        render();
+        return;
+      }
+
+      try {
+        const perm = Notification.permission === 'granted'
+          ? 'granted'
+          : await requestNotifPermissionSafe();
+
+        if (perm === 'granted') {
+          const pushRes = await ensureWebPushSubscription(false);
+          const resNotif = await showSystemAlertNotification(
+            '🐝 Arıcılık Asistanım — Bildirimler Açık',
+            pushRes.ok ? `Uygulama kapalıyken de bildirim alacaksınız. ${summaryText}` : summaryText
+          );
+          if (pushRes.ok) {
+            playAlertBeep();
+            showToast('🔔 Arka plan bildirimleri aktif edildi!');
+            render();
+          } else {
+            activateInAppAlerts(
+              `<p class="m-sub" style="margin-top:8px;">Bildirim izni: <b>Açık (granted)</b><br>Arka plan kaydı başarısız: <b>${esc(pushRes.reason || 'Bilinmeyen hata')}</b><br>Test bildirimi: <b>${resNotif.ok ? 'Gönderildi' : esc(resNotif.reason || 'Gönderilemedi')}</b></p>`
+            );
+            render();
+          }
+        } else if (perm === 'denied') {
+          activateInAppAlerts(
+            `<p class="m-sub" style="margin-top:8px;">Telefon tarayıcısında bu site için bildirimler <b>Engellendi (denied)</b> durumda.<br><b>Adres çubuğu simgesi → İzinler → Bildirimler → İzin ver</b> yaparak açabilirsiniz.</p>
+             <p class="m-sub" style="margin-top:6px;">Kaynak: <code>${esc(window.location.origin)}</code> · Güvenli Bağlantı: <b>${isSecureNow ? 'Açık' : 'Kapalı'}</b></p>`
+          );
+        } else {
+          showToast('Bildirim izni onaylanmadı, tekrar deneyebilirsiniz.');
+        }
+      } catch (err) {
+        const detail = err && err.message ? err.message : String(err);
+        mState.pushStatus = 'error';
+        mState.pushError = detail;
+        activateInAppAlerts(
+          `<p class="m-sub" style="margin-top:8px;"><b>Hata detayı:</b> ${esc(detail)}<br>Adres: <code>${esc(window.location.origin)}</code> · Güvenli Bağlantı: <b>${isSecureNow ? 'Açık' : 'Kapalı'}</b> · İzin: <b>${esc(Notification.permission)}</b></p>`
+        );
+        render();
+      }
+    }
+
     const btnNotify = document.getElementById('btnEnableMobNotify');
     if (btnNotify) {
-      btnNotify.onclick = async () => {
-        const alerts = computeReminders();
-        const summaryText = alerts.length > 0
-          ? `${alerts.length} aktif hatırlatmanız var: ${alerts[0].title}`
-          : 'Tüm biyolojik takvim ve kovan uyarıları takip ediliyor.';
-
-        const activateInAppAlerts = (reasonHtml) => {
-          localStorage.setItem('aricilik_inapp_alerts', '1');
-          if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-          openModal(
-            '🔔 Uygulama İçi Uyarılar Aktif',
-            `<div class="m-alert success">
-               <h4>Uygulama İçi Hatırlatma Açıldı</h4>
-               <p>${esc(summaryText)}</p>
-             </div>
-             ${reasonHtml}
-             <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnCloseNotifyInfo" style="margin-top:10px;">Tamam</button>`
-          );
-          const closeInfo = document.getElementById('btnCloseNotifyInfo');
-          if (closeInfo) closeInfo.onclick = closeModal;
-        };
-
-        try {
-          if (!('Notification' in window)) {
-            activateInAppAlerts(
-              `<p class="m-sub" style="margin-top:8px;">Tarayıcınız yerel ağ (<code>http://</code>) adreslerinde sistem bildirimini desteklemiyor. Uygulama içi kırmızı uyarı rozeti ve titreşimli hatırlatmalar aktif edildi.</p>`
-            );
-            return;
-          }
-
-          const perm = Notification.permission === 'granted'
-            ? 'granted'
-            : await Notification.requestPermission();
-
-          if (perm === 'granted') {
-            const pushRes = await ensureWebPushSubscription(false);
-            const resNotif = await showSystemAlertNotification('🐝 Arıcılık Asistanım — Bildirimler Açık', pushRes.ok ? `Uygulama kapalıyken de bildirim alacaksınız. ${summaryText}` : summaryText);
-            if (resNotif.ok) {
-              playAlertBeep();
-              showToast(pushRes.ok ? '🔔 Arka plan bildirimleri aktif edildi!' : '🔔 Bildirim gönderildi! (' + (pushRes.reason || '') + ')');
-              render();
-            } else {
-              activateInAppAlerts(
-                `<p class="m-sub" style="margin-top:8px;">Durum: Güvenli Bağlantı = <b>${window.isSecureContext ? 'Açık' : 'Kapalı'}</b> · İzin = <b>${esc(Notification.permission)}</b> (${esc(resNotif.reason || 'SW hazır değil')}).</p>`
-              );
-            }
-          } else if (perm === 'denied') {
-            activateInAppAlerts(
-              `<p class="m-sub" style="margin-top:8px;">Android Chrome güvenlik kuralı gereği <b>http://192.168.x.x</b> gibi şifresiz yerel ağ adreslerinde sistem bildirim iznini otomatik engeller. Uygulama içi uyarı rozeti aktif edildi.</p>
-               <p class="m-sub" style="margin-top:6px;">İsterseniz Chrome'da <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> ayarına <code>${esc(window.location.origin)}</code> ekleyerek sistem bildirimini de açabilirsiniz.</p>`
-            );
-          } else {
-            showToast('Bildirim izni onaylanmadı, tekrar deneyebilirsiniz.');
-          }
-        } catch (_err) {
-          activateInAppAlerts(
-            `<p class="m-sub" style="margin-top:8px;">Yerel ağ bağlantısında sistem bildirimi engellendi; uygulama içi uyarılar aktif edildi.</p>`
-          );
-        }
-      };
+      btnNotify.onclick = () => { handleEnableNotificationsFlow(); };
     }
 
     const btnDoSync = document.getElementById('btnDoSync');
@@ -3034,14 +3076,8 @@
     }
     const btnMobSettingsNotify = document.getElementById('btnMobSettingsNotify');
     if (btnMobSettingsNotify) {
-      btnMobSettingsNotify.onclick = () => {
-        mState.tab = 'alerts';
-        render();
-        setTimeout(() => {
-          const b = document.getElementById('btnEnableMobNotify');
-          if (b) b.click();
-        }, 60);
-      };
+      // Kullanıcı tıklama jestini kaybetmemek için setTimeout kullanmadan doğrudan çağır
+      btnMobSettingsNotify.onclick = () => { handleEnableNotificationsFlow(); };
     }
 
     const btnBannerInstall = document.getElementById('btnBannerInstall');
@@ -3158,7 +3194,9 @@
 
   async function init() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+        if (reg && reg.update) reg.update().catch(() => {});
+      }).catch(() => {});
       navigator.serviceWorker.addEventListener('message', (event) => {
         if (event.data && event.data.type === 'OPEN_TAB') {
           mState.tab = event.data.tab || 'alerts';
@@ -3334,11 +3372,10 @@
   async function showSystemAlertNotification(title, bodyText) {
     if ('serviceWorker' in navigator) {
       try {
-        let reg = await navigator.serviceWorker.getRegistration('./');
-        if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+        const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
         const readyReg = await Promise.race([
           navigator.serviceWorker.ready,
-          new Promise((_, rej) => setTimeout(() => rej(new Error('SW zaman aşımı (Güvenli kaynak izni gerekli)')), 2200))
+          new Promise((_, rej) => setTimeout(() => rej(new Error('SW zaman aşımı (Güvenli kaynak izni gerekli)')), 8000))
         ]);
         const targetReg = readyReg || reg;
         if (targetReg && targetReg.showNotification) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aricilik-mobile-v185';
+const CACHE_NAME = 'aricilik-mobile-v186';
 const ASSETS = [
   './',
   './index.html',
@@ -30,19 +30,46 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(fetch(event.request));
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  // Harici API'leri (Supabase, Open-Meteo, Gemini vb.) ve yerel /api/ isteklerini ASLA önbelleğe alma
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(req));
     return;
   }
+
+  // HTML / JS / CSS / JSON için Network-First (güncel sürüm anında gelir, çevrimdışında önbellek kullanılır)
+  const isCodeOrDoc =
+    req.mode === 'navigate' ||
+    /\.(html|js|css|json)(\?.*)?$/i.test(url.pathname) ||
+    url.pathname.endsWith('/');
+
+  if (isCodeOrDoc) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((c) => c || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Görseller/ikonlar için Cache-First
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    caches.match(req).then((cached) => {
       return (
         cached ||
-        fetch(event.request).then((res) => {
-          if (res && res.status === 200 && event.request.method === 'GET') {
+        fetch(req).then((res) => {
+          if (res && res.status === 200) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
           }
           return res;
         }).catch(() => caches.match('./index.html'))
