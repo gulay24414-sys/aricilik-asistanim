@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aricilik-mobile-v187';
+const CACHE_NAME = 'aricilik-mobile-v188';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './mobile.js',
   './utils.js',
   './cloudSync.js',
+  './floraEngine.js',
   './qr.js',
   './manifest.json',
   './apple-touch-icon.png',

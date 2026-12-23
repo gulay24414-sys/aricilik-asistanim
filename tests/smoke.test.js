@@ -168,7 +168,7 @@ async function testDesktopApp() {
     }
   });
 
-  const scripts = ['shared/utils.js', 'shared/cloudSync.js', 'qr.js', 'knowledge.js', 'scenes.js', 'features.js', 'featuresExtra.js', 'musicEngine.js', 'modules/alertsCalendar.js', 'modules/colonyGuide.js', 'app.js'];
+  const scripts = ['shared/utils.js', 'shared/cloudSync.js', 'shared/floraEngine.js', 'qr.js', 'knowledge.js', 'scenes.js', 'features.js', 'featuresExtra.js', 'musicEngine.js', 'modules/alertsCalendar.js', 'modules/colonyGuide.js', 'app.js'];
   for (const rel of scripts) {
     vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', rel), 'utf8'), sandbox, { filename: rel });
   }
@@ -208,6 +208,26 @@ async function testDesktopApp() {
   assert.ok(sandbox.APIARY_QR && typeof sandbox.APIARY_QR.toSvg === 'function', 'APIARY_QR.toSvg must be available');
   assert.ok(sandbox.APIARY_QR.toSvg('https://example.com', { size: 120 }).includes('<svg'), 'APIARY_QR.toSvg must render SVG');
   assert.ok(fs.readFileSync(path.join(rootDir, 'src', 'index.html'), 'utf8').includes('https://*.supabase.co'), 'CSP must allow Supabase connect-src');
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src', 'index.html'), 'utf8').includes('https://archive-api.open-meteo.com'), 'CSP must allow Open-Meteo Archive connect-src');
+
+  // Test ARICILIK_FLORA unit rules
+  const FL = sandbox.ARICILIK_FLORA;
+  assert.ok(FL && typeof FL.computeFlowerTimeline === 'function', 'ARICILIK_FLORA must be loaded');
+  const bursaProfile = FL.resolveFloraProfile({ region: 'marmara', city: 'Bursa', district: 'Osmangazi' });
+  assert.ok(bursaProfile.flowers.some((f) => f.id === 'kestane') && bursaProfile.flowers.some((f) => f.id === 'dag_cicegi'), 'Bursa profile must include Kestane and Dağ Çiçeği');
+  const silivriProfile = FL.resolveFloraProfile({ region: 'marmara', city: 'İstanbul', district: 'Silivri' });
+  assert.ok(silivriProfile.label.includes('Trakya') && silivriProfile.flowers.some((f) => f.id === 'aycicegi'), 'Silivri profile must resolve to Trakya & include Ayçiçeği');
+  assert.strictEqual(FL.evaluateBeeActivity({ tempC: 5, windKmh: 6, precipMm: 0, hour: 22 }).label, 'dinleniyor');
+  assert.strictEqual(FL.evaluateBeeActivity({ tempC: 5, windKmh: 6, precipMm: 0, hour: 12 }).label, 'çalışmaz');
+  assert.strictEqual(FL.evaluateBeeActivity({ tempC: 11, windKmh: 6, precipMm: 0, hour: 12 }).label, 'az çalışır');
+  assert.strictEqual(FL.evaluateBeeActivity({ tempC: 19, windKmh: 6, precipMm: 0, hour: 12 }).label, 'çalışıyor');
+  assert.strictEqual(FL.evaluateBeeActivity({ tempC: 25, windKmh: 6, precipMm: 0, hour: 12 }).label, 'yoğun çalışıyor');
+  assert.ok(main.innerHTML.includes('Arılar') && main.innerHTML.includes('Çiçekler'), 'Desktop dashboard should include Arılar and Çiçekler status tiles');
+
+  // Test desktop flora tab render
+  const floraNav = sandbox.document.getElementById('__flora_check');
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src', 'index.html'), 'utf8').includes('data-tab="flora"'), 'Desktop sidebar must include flora tab');
+  assert.ok(floraNav !== null);
 
   console.log('PASS desktop app init, extracted modules, 3-5-8 submit, and reminder rules');
 }
@@ -235,13 +255,15 @@ async function testMobileApp() {
   });
   vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'shared', 'utils.js'), 'utf8'), sandbox, { filename: 'shared/utils.js' });
   vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'shared', 'cloudSync.js'), 'utf8'), sandbox, { filename: 'shared/cloudSync.js' });
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'shared', 'floraEngine.js'), 'utf8'), sandbox, { filename: 'shared/floraEngine.js' });
   vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'mobile.js'), 'utf8'), sandbox, { filename: 'mobile/mobile.js' });
   assert.strictEqual(typeof docListeners.DOMContentLoaded, 'function');
   await docListeners.DOMContentLoaded();
   await new Promise((r) => setTimeout(r, 80));
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.6.11'), 'Mobile home should display version v1.6.11');
+  assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.0'), 'Mobile home should display version v1.7.0');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');

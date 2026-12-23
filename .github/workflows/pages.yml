@@ -31,6 +31,7 @@ jobs:
           cp -r src/mobile/* _site/
           cp src/shared/utils.js _site/utils.js
           cp src/shared/cloudSync.js _site/cloudSync.js
+          cp src/shared/floraEngine.js _site/floraEngine.js
           cp src/qr.js _site/qr.js
           cp assets/icon-192.png _site/icon-192.png
           cp assets/icon-512.png _site/icon-512.png

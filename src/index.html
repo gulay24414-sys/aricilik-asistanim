@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' file: data: blob:; connect-src 'self' https://*.supabase.co https://api.open-meteo.com;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' file: data: blob:; connect-src 'self' https://*.supabase.co https://api.open-meteo.com https://archive-api.open-meteo.com;" />
   <title>Arıcılık Asistanım — Kovan Takip ve Rehber</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -87,6 +87,7 @@
           <button class="nav-btn" data-tab="hives"><span class="nav-btn-left"><span class="nav-icon">🪵</span> Kovan, Kat & Çıta</span></button>
           <button class="nav-btn" data-tab="health_card"><span class="nav-btn-left"><span class="nav-icon">🪪</span> Sağlık Karnesi</span></button>
           <button class="nav-btn" data-tab="calendar"><span class="nav-btn-left"><span class="nav-icon">📅</span> Mevsimsel Takvim</span></button>
+          <button class="nav-btn" data-tab="flora"><span class="nav-btn-left"><span class="nav-icon">🌸</span> Çiçekler & Arı Uçuşu</span></button>
           <button class="nav-btn" data-tab="feeding"><span class="nav-btn-left"><span class="nav-icon">🍯</span> Besleme & Hava</span></button>
           <button class="nav-btn" data-tab="swarm"><span class="nav-btn-left"><span class="nav-icon">🌿</span> Oğul, Bölme & Soy Ağacı</span></button>
         </details>
@@ -233,6 +234,7 @@
 
   <script src="shared/utils.js"></script>
   <script src="shared/cloudSync.js"></script>
+  <script src="shared/floraEngine.js"></script>
   <script src="qr.js"></script>
   <script src="knowledge.js"></script>
   <script src="scenes.js"></script>

@@ -1,0 +1,518 @@
+(function (root) {
+  'use strict';
+
+  const MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  const DAYS_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+
+  // Referans rakım: 150 m (Bursa/Silivri düzeyi). Her +100 m rakım çiçeklenmeyi yaklaşık +3 gün geciktirir.
+  const FLORA_PROFILES = {
+    bursa_east_marmara: {
+      label: 'Güney & Doğu Marmara (Bursa / Yalova / Kocaeli)',
+      flowers: [
+        { id: 'meyve', icon: '🌸', name: 'Meyve Ağaçları (Erik, Badem, Kiraz)', start: '03-10', peak: '03-28', end: '04-22', nectar: 'Orta', pollen: 'Çok yüksek', note: 'Erken ilkbahar poleni ve nektarıyla kuluçkayı hızlandırır.' },
+        { id: 'kanola', icon: '🌼', name: 'Kanola (Kolza)', start: '04-06', peak: '04-22', end: '05-12', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Hızlı kristalize olan nektar gelir; teşvik şurubu kesilmelidir.' },
+        { id: 'akasya', icon: '🌼', name: 'Akasya', start: '04-20', peak: '05-10', end: '06-02', nectar: 'Çok yüksek', pollen: 'Düşük', note: 'Açık renkli kaliteli akasya nektarı akar; oğul kontrolü şarttır.' },
+        { id: 'dag_cicegi', icon: '🌸', name: 'Dağ & Kır Çiçeği', start: '05-12', peak: '06-02', end: '07-16', nectar: 'Orta', pollen: 'Yüksek', note: 'Uludağ etekleri ve yüksek meralarda zengin polen-nektar kaynağı.' },
+        { id: 'ihlamur', icon: '🌿', name: 'Ihlamur', start: '05-24', peak: '06-14', end: '07-12', nectar: 'Çok yüksek', pollen: 'Orta', note: 'Nemli ve ılık sabahlarda en yoğun ıhlamur kokusu ve akımı görülür.' },
+        { id: 'kestane', icon: '🌰', name: 'Kestane', start: '06-03', peak: '06-24', end: '07-26', nectar: 'Çok yüksek', pollen: 'Çok yüksek', note: 'Koyu renkli, yoğun aromalı kestane balı ve bol polen dönemi.' },
+        { id: 'aycicegi', icon: '🌻', name: 'Ayçiçeği', start: '06-25', peak: '07-16', end: '08-10', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Ova kesimlerinde ana yaz balı; zirai ilaçlamalara dikkat edilmelidir.' },
+        { id: 'puren', icon: '🌺', name: 'Püren / Funda', start: '09-05', peak: '09-28', end: '10-30', nectar: 'Orta', pollen: 'Yüksek', note: 'Sonbahar kış stoğu için doğal nektar ve polen desteği.' }
+      ]
+    },
+    trakya_silivri: {
+      label: 'Trakya & İstanbul (Silivri / Çatalca / Tekirdağ)',
+      flowers: [
+        { id: 'erken_bahar', icon: '🌸', name: 'Erken İlkbahar (Erik, Badem, Hardal)', start: '03-01', peak: '03-22', end: '04-15', nectar: 'Az', pollen: 'Yüksek', note: 'Kış çıkışında ilk taze polen ve nektar uyanışı.' },
+        { id: 'kanola', icon: '🌼', name: 'Kanola (Kolza)', start: '04-12', peak: '04-28', end: '05-18', nectar: 'Çok yüksek', pollen: 'Yüksek', note: 'Nisan ortasında teşvik şurubunu kesin; hızlı dolar.' },
+        { id: 'akasya', icon: '🌼', name: 'Yalancı Akasya', start: '05-02', peak: '05-16', end: '06-04', nectar: 'Çok yüksek', pollen: 'Düşük', note: 'Oğul eğiliminin zirve yaptığı kısa ama verimli nektar dönemi.' },
+        { id: 'ihlamur', icon: '🌿', name: 'Ihlamur', start: '06-01', peak: '06-18', end: '07-10', nectar: 'Yüksek', pollen: 'Orta', note: 'Kuzey orman hattında aromatik nektar akımı.' },
+        { id: 'kestane', icon: '🌰', name: 'Kestane', start: '06-05', peak: '06-22', end: '07-18', nectar: 'Yüksek', pollen: 'Çok yüksek', note: 'Orman kesimlerinde güçlü polen ve koyu bal akımı.' },
+        { id: 'aycicegi', icon: '🌻', name: 'Ayçiçeği', start: '06-25', peak: '07-16', end: '08-05', nectar: 'Çok yüksek', pollen: 'Yüksek', note: 'Silivri ve Trakya’nın ana bal akımı; besleme kesinlikle yapılmaz.' },
+        { id: 'puren', icon: '🌺', name: 'Püren / Funda', start: '09-01', peak: '09-25', end: '10-30', nectar: 'Orta', pollen: 'Yüksek', note: 'Sonbahar doğal nektar ve kış arısı besleme kaynağı.' }
+      ]
+    },
+    karadeniz: {
+      label: 'Karadeniz Bölgesi',
+      flowers: [
+        { id: 'findik_meyve', icon: '🌸', name: 'Fındık & Meyve Çiçekleri', start: '03-05', peak: '03-25', end: '04-18', nectar: 'Az', pollen: 'Çok yüksek', note: 'Erken polenle kuluçka gelişimini başlatır.' },
+        { id: 'akasya', icon: '🌼', name: 'Akasya', start: '04-28', peak: '05-15', end: '06-05', nectar: 'Yüksek', pollen: 'Düşük', note: 'Sahil kuşağında erken bal akımı ve oğul dönemi.' },
+        { id: 'orman_gulu', icon: '🌺', name: 'Orman Gülü (Komar)', start: '05-10', peak: '05-28', end: '06-20', nectar: 'Yüksek', pollen: 'Orta', note: 'Yüksek kesimlerde karakteristik acı/deli bal kaynağı.' },
+        { id: 'ihlamur', icon: '🌿', name: 'Ihlamur', start: '06-01', peak: '06-20', end: '07-14', nectar: 'Çok yüksek', pollen: 'Orta', note: 'Nemli havada yüksek verimli ıhlamur akımı.' },
+        { id: 'kestane', icon: '🌰', name: 'Kestane', start: '06-08', peak: '06-28', end: '07-28', nectar: 'Çok yüksek', pollen: 'Çok yüksek', note: 'Karadeniz sahil kuşağının ana bal akımı.' },
+        { id: 'yayla', icon: '🌸', name: 'Yayla Çiçekleri', start: '06-20', peak: '07-18', end: '08-20', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Yüksek rakımlı meralarda çok çiçekli yayla balı.' }
+      ]
+    },
+    ege: {
+      label: 'Ege Bölgesi',
+      flowers: [
+        { id: 'badem', icon: '🌸', name: 'Badem & Meyve Ağaçları', start: '02-10', peak: '02-28', end: '03-22', nectar: 'Orta', pollen: 'Çok yüksek', note: 'Ege’de erken bahar uyanışı ve polen akışı.' },
+        { id: 'narenciye', icon: '🍊', name: 'Narenciye (Portakal/Mandalina)', start: '03-20', peak: '04-10', end: '05-02', nectar: 'Çok yüksek', pollen: 'Orta', note: 'Yoğun kokulu narenciye balı ve hızlı kuluçka artışı.' },
+        { id: 'kekik', icon: '🌿', name: 'Kekik & Püren', start: '05-10', peak: '06-08', end: '07-15', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Kuru ve güneşli günlerde yoğun aromalı çiçek balı.' },
+        { id: 'hayit', icon: '🌺', name: 'Hayıt', start: '06-15', peak: '07-10', end: '08-12', nectar: 'Yüksek', pollen: 'Orta', note: 'Sıcak yaz ortasında önemli nektar kaynağı.' },
+        { id: 'cam_basra', icon: '🌲', name: 'Çam (Basra) Balı', start: '08-10', peak: '09-15', end: '10-25', nectar: 'Çok yüksek', pollen: 'Düşük', note: 'Ege çam ormanlarının ana salgı balı akımı.' }
+      ]
+    },
+    akdeniz: {
+      label: 'Akdeniz Bölgesi',
+      flowers: [
+        { id: 'badem_erik', icon: '🌸', name: 'Badem & Yenidünya', start: '02-01', peak: '02-20', end: '03-12', nectar: 'Orta', pollen: 'Yüksek', note: 'Sezonun en erken açıldığı bölgede ilk nektar ve polen.' },
+        { id: 'narenciye', icon: '🍊', name: 'Narenciye', start: '03-10', peak: '04-02', end: '04-28', nectar: 'Çok yüksek', pollen: 'Orta', note: 'Sahilde ana narenciye balı; oğul kontrolü erken başlar.' },
+        { id: 'kekik_yayla', icon: '🌿', name: 'Kekik & Toros Yayla Çiçekleri', start: '05-20', peak: '06-22', end: '07-28', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Yayla konaklamasında yüksek aromalı bal.' },
+        { id: 'okaliptus', icon: '🍃', name: 'Okaliptüs', start: '05-15', peak: '06-12', end: '07-20', nectar: 'Orta', pollen: 'Yüksek', note: 'Sahil kuşağında kesintisiz yaz nektarı ve polen.' },
+        { id: 'keciboynuzu', icon: '🌰', name: 'Keçiboynuzu (Harnup)', start: '09-15', peak: '10-15', end: '11-18', nectar: 'Yüksek', pollen: 'Orta', note: 'Sonbahar döneminde değerli nektar ve kışlık stok.' }
+      ]
+    },
+    ic_anadolu: {
+      label: 'İç Anadolu Bölgesi',
+      flowers: [
+        { id: 'meyve_step', icon: '🌸', name: 'Meyve Ağaçları & Yabani Hardal', start: '04-01', peak: '04-22', end: '05-14', nectar: 'Orta', pollen: 'Yüksek', note: 'Gece donlarına karşı dikkat; gündüz polen desteği sağlar.' },
+        { id: 'akasya_ic', icon: '🌼', name: 'Yalancı Akasya', start: '05-15', peak: '06-02', end: '06-18', nectar: 'Yüksek', pollen: 'Düşük', note: 'Kısa ama güçlü bahar nektar akımı.' },
+        { id: 'korunga', icon: '🌸', name: 'Korunga & Yonca', start: '05-28', peak: '06-20', end: '07-22', nectar: 'Yüksek', pollen: 'Yüksek', note: 'İç Anadolu’nun temel kalite bal ve polen kaynağı.' },
+        { id: 'geven_kekik', icon: '🌿', name: 'Geven & Kekik', start: '06-15', peak: '07-12', end: '08-12', nectar: 'Çok yüksek', pollen: 'Orta', note: 'Bozkırın yüksek kaliteli ana bal akımı.' },
+        { id: 'aycicegi_ic', icon: '🌻', name: 'Ayçiçeği', start: '07-05', peak: '07-25', end: '08-18', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Tarım ovalarında yaz ortası bal akımı.' }
+      ]
+    },
+    dogu_anadolu: {
+      label: 'Doğu Anadolu Bölgesi',
+      flowers: [
+        { id: 'erken_yayla', icon: '🌸', name: 'Erken Yayla & Söğüt', start: '04-18', peak: '05-10', end: '06-01', nectar: 'Az', pollen: 'Yüksek', note: 'Uzun kış sonrası ilk polen ve uyanış.' },
+        { id: 'korunga_dogu', icon: '🌺', name: 'Korunga & Fiğ', start: '06-05', peak: '06-28', end: '07-28', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Kısa ama yoğun nektar birikimi sağlar.' },
+        { id: 'geven_dogu', icon: '🌿', name: 'Geven, Kekik & Yüksek Yayla', start: '06-20', peak: '07-20', end: '08-22', nectar: 'Çok yüksek', pollen: 'Yüksek', note: 'Doğu yaylalarının meşhur yüksek aromalı bal dönemi.' }
+      ]
+    },
+    guneydogu: {
+      label: 'Güneydoğu Anadolu Bölgesi',
+      flowers: [
+        { id: 'badem_gd', icon: '🌸', name: 'Badem & Fıstık / Meyve', start: '02-22', peak: '03-14', end: '04-06', nectar: 'Orta', pollen: 'Yüksek', note: 'Hızlı bahar çıkışı ve erken polen.' },
+        { id: 'kir_gd', icon: '🌼', name: 'Kır Çiçekleri & Kekik', start: '04-20', peak: '05-15', end: '06-18', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Yaz sıcağı bastırmadan ana çiçek balı dönemi.' },
+        { id: 'pamuk_gd', icon: '🤍', name: 'Pamuk & Susam', start: '07-01', peak: '07-25', end: '08-28', nectar: 'Yüksek', pollen: 'Orta', note: 'Gölgelendirme, su ve ilaçlama takibi kritiktir.' }
+      ]
+    }
+  };
+
+  function resolveFloraProfile(settings) {
+    const s = settings || {};
+    const region = String(s.region || 'marmara').toLowerCase();
+    const city = String(s.city || '').toLowerCase();
+    const dist = String(s.district || '').toLowerCase();
+    const label = String(s.customLocationLabel || '').toLowerCase();
+    const combo = `${city} ${dist} ${label}`;
+
+    if (region === 'marmara' || /bursa|yalova|kocaeli|sakarya|balıkesir|balikesir|bilecik|istanbul|silivri|tekirdağ|tekirdag|edirne|kırklareli|kirklareli/.test(combo)) {
+      if (/bursa|yalova|kocaeli|sakarya|gölcük|golcuk|osmangazi|izmit|balıkesir|balikesir|bilecik/.test(combo)) {
+        return FLORA_PROFILES.bursa_east_marmara;
+      }
+      return FLORA_PROFILES.trakya_silivri;
+    }
+    if (FLORA_PROFILES[region]) return FLORA_PROFILES[region];
+    return FLORA_PROFILES.bursa_east_marmara;
+  }
+
+  function todayIsoLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function parseIsoDate(iso) {
+    const p = String(iso || '').slice(0, 10).split('-').map(Number);
+    if (p.length !== 3 || p.some(Number.isNaN)) return null;
+    return new Date(p[0], p[1] - 1, p[2]);
+  }
+
+  function toIso(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function addDaysDate(iso, days) {
+    const d = parseIsoDate(iso) || new Date();
+    d.setDate(d.getDate() + Math.round(Number(days || 0)));
+    return toIso(d);
+  }
+
+  function diffDaysIso(targetIso, fromIso) {
+    const a = parseIsoDate(targetIso);
+    const b = parseIsoDate(fromIso || todayIsoLocal());
+    if (!a || !b) return 0;
+    return Math.round((a.getTime() - b.getTime()) / 86400000);
+  }
+
+  function formatDayMonthTr(iso) {
+    const d = parseIsoDate(iso);
+    if (!d) return '—';
+    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  }
+
+  function getDayShortTr(iso) {
+    const d = parseIsoDate(iso);
+    if (!d) return '—';
+    return DAYS_SHORT[d.getDay()];
+  }
+
+  function weatherCodeToMeta(code) {
+    const c = Number(code);
+    if (c === 0) return { desc: 'Açık', icon: '☀️', rain: false };
+    if (c === 1) return { desc: 'Az Bulutlu', icon: '🌤️', rain: false };
+    if (c === 2) return { desc: 'Parçalı Bulutlu', icon: '⛅', rain: false };
+    if (c === 3) return { desc: 'Bulutlu', icon: '☁️', rain: false };
+    if (c === 45 || c === 48) return { desc: 'Sisli', icon: '🌫️', rain: false };
+    if (c >= 51 && c <= 67) return { desc: 'Yağmurlu', icon: '🌧️', rain: true };
+    if (c >= 71 && c <= 77) return { desc: 'Karlı', icon: '❄️', rain: true };
+    if (c >= 80 && c <= 82) return { desc: 'Sağanak', icon: '🌦️', rain: true };
+    if (c >= 95) return { desc: 'Fırtınalı', icon: '⛈️', rain: true };
+    return { desc: 'Değişken', icon: '🌤️', rain: false };
+  }
+
+  function computeAltitudeShiftDays(settings) {
+    const elev = settings && settings.realAltitudeMeters != null
+      ? Number(settings.realAltitudeMeters)
+      : (settings && settings.altitude === 'yuksek' ? 1050 : settings && settings.altitude === 'orta' ? 500 : 150);
+    if (Number.isNaN(elev)) return 0;
+    return Math.max(-9, Math.min(28, Math.round(((elev - 150) / 100) * 3)));
+  }
+
+  function computeFlowerTimeline(settings, todayOverride = null, climateShiftDays = 0) {
+    const today = todayOverride || todayIsoLocal();
+    const curYear = Number(today.slice(0, 4));
+    const profile = resolveFloraProfile(settings);
+    const altShift = computeAltitudeShiftDays(settings);
+    const curShift = Math.max(-18, Math.min(24, Number(climateShiftDays || 0)));
+
+    const items = profile.flowers.map((fl) => {
+      // Bu yıl için rakım + iklim farkı uygulanmış tarihler
+      let startIso = addDaysDate(`${curYear}-${fl.start}`, altShift + curShift);
+      let peakIso = addDaysDate(`${curYear}-${fl.peak}`, altShift + curShift);
+      let endIso = addDaysDate(`${curYear}-${fl.end}`, altShift + curShift);
+
+      // Geçen yılın aynı çiçeğinin referans zirve tarihi (iklim farkı öncesi)
+      const prevPeakIso = addDaysDate(`${curYear - 1}-${fl.peak}`, altShift);
+      let displayYear = curYear;
+
+      // Çiçek dönemi bu yıl tamamen bittiyse bir sonraki sezon tarihini de göster
+      if (diffDaysIso(endIso, today) < 0) {
+        displayYear = curYear + 1;
+        startIso = addDaysDate(`${curYear + 1}-${fl.start}`, altShift + curShift);
+        peakIso = addDaysDate(`${curYear + 1}-${fl.peak}`, altShift + curShift);
+        endIso = addDaysDate(`${curYear + 1}-${fl.end}`, altShift + curShift);
+      }
+
+      const dStart = diffDaysIso(startIso, today);
+      const dPeak = diffDaysIso(peakIso, today);
+      const dEnd = diffDaysIso(endIso, today);
+      const totalSpan = Math.max(1, diffDaysIso(endIso, startIso));
+
+      let state = 'upcoming';
+      let badgeText = `${dStart} gün sonra`;
+      let nectarStatus = 'Henüz yok';
+      let progressPct = 0;
+
+      if (dStart > 0) {
+        state = 'upcoming';
+        badgeText = `${dStart} gün sonra`;
+        nectarStatus = dStart <= 10 ? 'Yaklaşıyor' : 'Henüz yok';
+        progressPct = 0;
+      } else if (dEnd >= 0) {
+        progressPct = Math.max(6, Math.min(100, Math.round(((totalSpan - dEnd) / totalSpan) * 100)));
+        if (Math.abs(dPeak) <= 5) {
+          state = 'peak';
+          badgeText = 'Zirvede ★';
+          nectarStatus = 'Yoğun';
+        } else if (dPeak > 5) {
+          state = 'starting';
+          badgeText = `Açıyor (${dEnd} g kaldı)`;
+          nectarStatus = 'Orta';
+        } else {
+          state = 'ending';
+          badgeText = `Bitiyor (${dEnd} g kaldı)`;
+          nectarStatus = 'Az';
+        }
+      }
+
+      return {
+        ...fl,
+        displayYear,
+        startIso,
+        peakIso,
+        endIso,
+        prevPeakIso,
+        prevYear: curYear - 1,
+        curPeakCompareIso: addDaysDate(`${curYear}-${fl.peak}`, altShift + curShift),
+        curYear,
+        shiftDays: curShift,
+        dStart,
+        dPeak,
+        dEnd,
+        state,
+        badgeText,
+        nectarStatus,
+        progressPct
+      };
+    });
+
+    items.sort((a, b) => a.dStart - b.dStart);
+
+    const active = items.filter((i) => i.state === 'peak' || i.state === 'starting' || i.state === 'ending');
+    const peakList = active.filter((i) => i.state === 'peak');
+    const nextFlower = items.find((i) => i.state === 'upcoming') || items[0] || null;
+
+    let overallStatus = 'açmadı';
+    let overallDetail = nextFlower ? `${nextFlower.name}: ${nextFlower.dStart} gün sonra` : 'Sezon dışı';
+    let overallIcon = '🌸';
+    let overallTone = 'muted';
+
+    if (peakList.length > 0) {
+      overallStatus = 'zirvede';
+      overallDetail = peakList.map((f) => f.name).slice(0, 2).join(', ');
+      overallTone = 'ok';
+    } else if (active.length > 0) {
+      const hasStart = active.some((f) => f.state === 'starting');
+      overallStatus = hasStart ? 'açıyor' : 'bitiyor';
+      overallDetail = active.map((f) => f.name).slice(0, 2).join(', ');
+      overallTone = hasStart ? 'amber' : 'muted';
+    }
+
+    return {
+      profileLabel: profile.label,
+      altShift,
+      climateShiftDays: curShift,
+      items,
+      active,
+      nextFlower,
+      overallStatus,
+      overallDetail,
+      overallIcon,
+      overallTone
+    };
+  }
+
+  function evaluateBeeActivity({ tempC = 10, windKmh = 6, precipMm = 0, hour = null, desc = '' } = {}) {
+    const t = Number(tempC);
+    const w = Number(windKmh || 0);
+    const p = Number(precipMm || 0);
+    const isNight = hour != null && (Number(hour) < 7 || Number(hour) >= 19);
+    const isRainy = p >= 0.5 || /yağmur|sağanak|kar|fırtına/i.test(String(desc || ''));
+
+    if (isRainy) {
+      return {
+        label: 'çalışmaz',
+        short: 'çalışmaz',
+        tone: 'danger',
+        icon: '🐝',
+        reason: `Yağışlı hava (${p.toFixed(1)} mm) nedeniyle arılar kovanda kalır; kovanı açmayın.`
+      };
+    }
+    if (w >= 32) {
+      return {
+        label: 'çalışmaz',
+        short: 'çalışmaz',
+        tone: 'danger',
+        icon: '🐝',
+        reason: `Kuvvetli rüzgar (${Math.round(w)} km/s) uçuşu engeller; tarlacı arılar çıkamaz.`
+      };
+    }
+    if (t < 8) {
+      return {
+        label: isNight ? 'dinleniyor' : 'çalışmaz',
+        short: 'çalışmaz',
+        tone: 'muted',
+        icon: '🐝',
+        reason: isNight
+          ? `Hava ${Math.round(t)}°C (gece/serin): Arılar kovan içinde salkımda dinleniyor.`
+          : `Hava ${Math.round(t)}°C (soğuk): 8°C altında uçuş durur, arılar ısıyı korur.`
+      };
+    }
+    if (isNight) {
+      return {
+        label: 'dinleniyor',
+        short: 'dinlenir',
+        tone: 'muted',
+        icon: '🐝',
+        reason: `Gece saatleri (${Math.round(t)}°C): Arılar kovanda dinleniyor, gündüz uçuş beklenir.`
+      };
+    }
+    if (t >= 8 && t < 13) {
+      return {
+        label: 'az çalışır',
+        short: 'az çalışır',
+        tone: 'amber',
+        icon: '🐝',
+        reason: `Sıcaklık ${Math.round(t)}°C: Güneşli öğle saatlerinde kısa su/temizlik uçuşu olur.`
+      };
+    }
+    if (t >= 13 && t < 16) {
+      return {
+        label: w >= 22 ? 'az çalışır' : 'az çalışır',
+        short: 'az çalışır',
+        tone: 'amber',
+        icon: '🐝',
+        reason: `Sıcaklık ${Math.round(t)}°C, rüzgar ${Math.round(w)} km/s: Sınırlı polen/su uçuşu görülür; kısa kontrol yapılabilir.`
+      };
+    }
+    if (t >= 16 && t < 22) {
+      return {
+        label: 'çalışıyor',
+        short: 'çalışıyor',
+        tone: 'ok',
+        icon: '🐝',
+        reason: `Sıcaklık ${Math.round(t)}°C: İyi uçuş havası; nektar ve polen toplama aktiftir.`
+      };
+    }
+    if (t >= 22 && t <= 33) {
+      return {
+        label: 'yoğun çalışıyor',
+        short: 'yoğun',
+        tone: 'ok',
+        icon: '🐝',
+        reason: `Sıcaklık ${Math.round(t)}°C, sakin hava: Mükemmel tarlacılık ve bal akımı verimi!`
+      };
+    }
+    return {
+      label: 'az çalışır',
+      short: 'az çalışır',
+      tone: 'amber',
+      icon: '🐝',
+      reason: `Aşırı sıcak (${Math.round(t)}°C): Arılar kovanı soğutmak ve su taşımak için çalışır.`
+    };
+  }
+
+  function evaluateDayForecast(day, settings, climateShiftDays = 0) {
+    if (!day) return null;
+    const tMax = Number(day.tempMax ?? day.temp ?? 10);
+    const tMin = Number(day.tempMin ?? 4);
+    const pMm = Number(day.precipMm || 0);
+    const wKmh = Number(day.windMaxKmh || 0);
+    const meta = day.weatherCode != null ? weatherCodeToMeta(day.weatherCode) : { desc: day.desc || 'Bulutlu', icon: '⛅', rain: pMm >= 0.5 };
+    const bee = evaluateBeeActivity({ tempC: tMax, windKmh: wKmh, precipMm: pMm, hour: 13, desc: meta.desc });
+    const flora = computeFlowerTimeline(settings, day.date, climateShiftDays);
+
+    let flowLevel = '—';
+    let flowIcon = tMin <= 3 ? '❄️' : meta.rain ? '💧' : '🌼';
+    if (flora.active.length > 0 && bee.tone === 'ok') {
+      flowLevel = flora.overallStatus === 'zirvede' ? 'yoğun' : 'orta';
+      flowIcon = flora.overallStatus === 'zirvede' ? '🐝' : '🌼';
+    } else if (flora.active.length > 0 && bee.tone === 'amber') {
+      flowLevel = 'az';
+      flowIcon = '🌸';
+    } else if (tMin <= 2) {
+      flowLevel = '—';
+      flowIcon = '❄️';
+    } else if (meta.rain) {
+      flowLevel = '—';
+      flowIcon = '🌧️';
+    }
+
+    const explanation = `${bee.reason} Çiçek durumu: ${flora.overallStatus}${flora.active.length > 0 ? ` (${flora.overallDetail})` : (flora.nextFlower ? ` — en yakın: ${flora.nextFlower.name} (${flora.nextFlower.dStart} gün sonra)` : '')}.`;
+
+    return {
+      date: day.date,
+      dayShort: getDayShortTr(day.date),
+      tempMin: Math.round(tMin),
+      tempMax: Math.round(tMax),
+      precipMm: Number(pMm.toFixed(1)),
+      windMaxKmh: Math.round(wKmh),
+      icon: meta.icon,
+      desc: meta.desc,
+      bee,
+      floraStatus: flora.overallStatus,
+      flowLevel,
+      flowIcon,
+      explanation
+    };
+  }
+
+  function computeWeeklyFlowStrip(weatherDaily, settings, climateShiftDays = 0) {
+    const today = todayIsoLocal();
+    const list = [];
+    const byDate = {};
+    (Array.isArray(weatherDaily) ? weatherDaily : []).forEach((wd) => {
+      if (wd && wd.date) byDate[wd.date] = wd;
+    });
+
+    const nowDate = parseIsoDate(today) || new Date();
+    const monOffset = (nowDate.getDay() + 6) % 7;
+    const mondayIso = addDaysDate(today, -monOffset);
+
+    for (let i = 0; i < 7; i++) {
+      const iso = addDaysDate(mondayIso, i);
+      const wd = byDate[iso];
+      const evalDay = wd ? evaluateDayForecast(wd, settings, climateShiftDays) : null;
+      const flora = computeFlowerTimeline(settings, iso, climateShiftDays);
+      let icon = evalDay ? evalDay.flowIcon : (flora.active.length > 0 ? '🌸' : '❄️');
+      let label = evalDay ? evalDay.flowLevel : (flora.overallStatus === 'zirvede' ? 'yoğun' : flora.active.length > 0 ? 'az' : '—');
+      list.push({
+        iso,
+        dayShort: getDayShortTr(iso),
+        isToday: iso === today,
+        icon,
+        label
+      });
+    }
+    return list;
+  }
+
+  function getTodayActionItems({ tempC = 10, windKmh = 6, precipMm = 0, monthIdx = new Date().getMonth(), floraSummary = null, locLabel = '' } = {}) {
+    const items = [];
+    const loc = locLabel ? `(${locLabel}) ` : '';
+    const isRain = Number(precipMm || 0) >= 0.5;
+    const t = Number(tempC);
+
+    if (monthIdx === 11 || monthIdx === 0) {
+      items.push({ icon: '👉', text: `${loc}Kış salkımını bozmayın; kovanı yalnızca acil kek takviyesi için açın` });
+      items.push({ icon: '👉', text: 'Uçuş deliklerinin kar veya ölü arıyla kapanmadığını dışarıdan kontrol edin' });
+      items.push({ icon: '🔍', text: 'Zayıf ve hafif kovanların ağırlığını dışarıdan el ile yoklayın' });
+      if (t >= 12 && !isRain && windKmh < 22) {
+        items.push({ icon: '☀️', text: 'Hava ılıman — kısa uçuş gözlemi yapıp taban çekmecesini temizleyebilirsiniz' });
+      }
+      return items;
+    }
+    if (monthIdx === 1) {
+      items.push({ icon: '👉', text: 'Kıştan çıkış kontrolü yap (ağırlık & kek stoğu)' });
+      items.push({ icon: '👉', text: 'Zayıf kovanları katı/polenli kek ile destekle' });
+      items.push({ icon: '👉', text: 'Ilıman günde kovan tabanını temizle' });
+      items.push({ icon: '🔍', text: 'Yavru kontrolü yap — yavru alanı genişliyor mu bak' });
+      return items;
+    }
+    if (floraSummary && floraSummary.overallStatus === 'zirvede') {
+      items.push({ icon: '⛔', text: `${floraSummary.overallDetail} zirvede — şurup/kek beslemesi kesinlikle yapma` });
+      items.push({ icon: '👉', text: 'Ballık / kat doluluk durumunu ve havalandırmayı kontrol et' });
+      items.push({ icon: '🔍', text: 'Oğul memesi oluşumuna karşı 7–10 günde bir gözlem yap' });
+      return items;
+    }
+    if (monthIdx >= 2 && monthIdx <= 4) {
+      items.push({ icon: '👉', text: t >= 13 && !isRain ? '1:1 teşvik beslemesi ve polen stoğu kontrolü yap' : 'Soğuk/yağışlı havada kovanı açma; stok kontrolünü ertele' });
+      items.push({ icon: '👉', text: 'Kuluçka gelişimi ve ana arı yumurta düzenine bak' });
+      items.push({ icon: '🔍', text: 'Erken oğul yüksüklerini ve kat ihtiyacını izle' });
+      return items;
+    }
+    if (monthIdx >= 5 && monthIdx <= 7) {
+      items.push({ icon: '👉', text: 'Bal akımında besleme yapma; zirai ilaçlamalara dikkat et' });
+      items.push({ icon: '💧', text: 'Arılıkta gölgede temiz su kaynağı bulundur' });
+      items.push({ icon: '🔍', text: 'Çerçeve sırlanma oranını takip et; hasat planı yap' });
+      return items;
+    }
+    items.push({ icon: '👉', text: 'Hasat sonrası kış arısı gelişimini ve stok ağırlığını kontrol et' });
+    items.push({ icon: '👉', text: 'Yağmacılığı önlemek için uçuş deliklerini daralt' });
+    items.push({ icon: '🔍', text: 'Varroa doğal mücadele takvimini kontrol et' });
+    return items;
+  }
+
+  const api = {
+    FLORA_PROFILES,
+    resolveFloraProfile,
+    weatherCodeToMeta,
+    formatDayMonthTr,
+    getDayShortTr,
+    computeAltitudeShiftDays,
+    computeFlowerTimeline,
+    evaluateBeeActivity,
+    evaluateDayForecast,
+    computeWeeklyFlowStrip,
+    getTodayActionItems
+  };
+
+  if (root && typeof root === 'object') {
+    root.ARICILIK_FLORA = api;
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

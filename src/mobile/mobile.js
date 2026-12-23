@@ -1,7 +1,8 @@
 (function () {
-  const MOBILE_VERSION = '1.6.11';
+  const MOBILE_VERSION = '1.7.0';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
+  const FL = (typeof window !== 'undefined' && window.ARICILIK_FLORA) || {};
   const DATA_KEY = 'aricilik_mobile_data';
   const QUEUE_KEY = 'aricilik_mobile_queue';
   const SERVER_URL_KEY = 'aricilik_mobile_server_url';
@@ -124,6 +125,11 @@
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
     lastAiQueenBox: null,
+    weatherCurrent: null,
+    weatherHourly: [],
+    weatherDaily: [],
+    climateShiftDays: 0,
+    climateShiftSource: '',
     themePref: loadThemePref()
   };
 
@@ -852,14 +858,51 @@
     `;
   }
 
+  function getMobileWeatherSnapshot() {
+    const cur = mState.weatherCurrent || null;
+    const daily = Array.isArray(mState.weatherDaily) ? mState.weatherDaily : [];
+    const todayD = daily[0] || null;
+    const tempC = cur && cur.temp != null ? Number(cur.temp) : (todayD && todayD.tempMax != null ? Number(todayD.tempMax) : 10);
+    const windKmh = cur && cur.windKmh != null ? Number(cur.windKmh) : (todayD && todayD.windMaxKmh != null ? Number(todayD.windMaxKmh) : 6);
+    const precipMm = cur && cur.precipMm != null ? Number(cur.precipMm) : (todayD && todayD.precipMm != null ? Number(todayD.precipMm) : 0);
+    const nightLow = todayD && todayD.tempMin != null ? Math.round(Number(todayD.tempMin)) : Math.round(tempC - 3);
+    const code = cur && cur.weatherCode != null ? cur.weatherCode : (todayD && todayD.weatherCode != null ? todayD.weatherCode : 1);
+    const meta = FL.weatherCodeToMeta ? FL.weatherCodeToMeta(code) : { desc: 'Açık', icon: '☀️', rain: precipMm >= 0.5 };
+    return {
+      hasLive: Boolean(cur || todayD),
+      tempC: Math.round(tempC),
+      windKmh: Math.round(windKmh),
+      precipMm: Number(precipMm.toFixed(1)),
+      nightLow,
+      icon: meta.icon,
+      desc: cur && cur.desc ? cur.desc : meta.desc,
+      rainLabel: precipMm >= 0.5 ? `${precipMm.toFixed(1)} mm` : 'yok'
+    };
+  }
+
   function renderHomeTab() {
     const hives = (mState.data && mState.data.hives) || [];
     const activeCount = hives.filter((h) => h.status === 'Aktif').length;
     const totalFrames = hives.reduce((sum, h) => sum + Number(h.broodBoxFrames || 0) + Number(h.superFrames || 0) + Number(h.super2Frames || 0) + Number(h.super3Frames || 0), 0);
     const dismissed = getDismissedAlertSet();
     const unreadAlerts = computeReminders().filter((a) => !dismissed.has(a.title)).length;
-    const locTxt = (mState.data && mState.data.settings && (mState.data.settings.customLocationLabel || [mState.data.settings.district, mState.data.settings.city].filter(Boolean).join(', '))) || 'Konum Ayarlı';
-    const altTxt = mState.data && mState.data.settings && mState.data.settings.realAltitudeMeters != null ? ` · ⛰️ ${mState.data.settings.realAltitudeMeters} m` : '';
+    const settings = (mState.data && mState.data.settings) || {};
+    const locTxt = settings.customLocationLabel || [settings.district, settings.city].filter(Boolean).join(', ') || 'Konum Ayarlı';
+    const altTxt = settings.realAltitudeMeters != null ? ` · ⛰️ ${settings.realAltitudeMeters} m` : '';
+
+    const wx = getMobileWeatherSnapshot();
+    const nowHour = new Date().getHours();
+    const bee = FL.evaluateBeeActivity
+      ? FL.evaluateBeeActivity({ tempC: wx.tempC, windKmh: wx.windKmh, precipMm: wx.precipMm, hour: nowHour, desc: wx.desc })
+      : { label: 'dinleniyor', tone: 'muted', icon: '🐝', reason: '' };
+    const flora = FL.computeFlowerTimeline
+      ? FL.computeFlowerTimeline(settings, null, mState.climateShiftDays || 0)
+      : { overallStatus: 'açmadı', overallDetail: 'Takvim hazır', overallTone: 'muted', items: [], active: [], nextFlower: null };
+    const hourly = Array.isArray(mState.weatherHourly) ? mState.weatherHourly : [];
+    const actions = FL.getTodayActionItems
+      ? FL.getTodayActionItems({ tempC: wx.tempC, windKmh: wx.windKmh, precipMm: wx.precipMm, monthIdx: new Date().getMonth(), floraSummary: flora, locLabel: locTxt })
+      : [];
+    const nextDays = (Array.isArray(mState.weatherDaily) ? mState.weatherDaily : []).slice(1, 6);
 
     return `
       <div id="mPtrBanner" class="m-ptr-pill">⬇️ Yenilemek için bırakın</div>
@@ -875,6 +918,173 @@
           <div class="m-kpi-box"><strong>${activeCount}/${hives.length}</strong><span>Aktif Kovan</span></div>
           <div class="m-kpi-box"><strong>${totalFrames}</strong><span>Toplam Çıta</span></div>
           <div class="m-kpi-box"><strong>${unreadAlerts}</strong><span>Aktif Uyarı</span></div>
+        </div>
+      </div>
+
+      <div class="m-wx-hero">
+        <div class="m-wx-hero-top">
+          <div>
+            <div style="font-size:12px; opacity:0.9; font-weight:700; margin-bottom:2px;">📍 ${esc(locTxt)}${wx.hasLive ? '' : ' · Çevrimdışı'}</div>
+            <div class="m-wx-temp">${wx.tempC}°C</div>
+            <div class="m-wx-desc">${esc(wx.desc)}</div>
+          </div>
+          <div class="m-wx-ico">${wx.icon}</div>
+        </div>
+        <div class="m-wx-meta">
+          <div>🌧️ Yağmur<strong>${esc(wx.rainLabel)}</strong></div>
+          <div>💨 Rüzgar<strong>${wx.windKmh} km/s</strong></div>
+          <div>🌙 Gece<strong>${wx.nightLow}°C</strong></div>
+        </div>
+      </div>
+
+      ${hourly.length > 0 ? `
+        <div class="m-hour-strip">
+          ${hourly.slice(0, 12).map((h, idx) => {
+            const hm = FL.weatherCodeToMeta ? FL.weatherCodeToMeta(h.weatherCode) : { icon: '🌤️' };
+            const lbl = idx === 0 ? 'Şimdi' : String(h.label || h.time || '').slice(11, 16);
+            return `
+              <div class="m-hour-pill ${idx === 0 ? 'now' : ''}">
+                <span>${esc(lbl)}</span>
+                <span class="m-hi">${hm.icon}</span>
+                <span class="m-ht">${Math.round(Number(h.temp || 0))}°</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+
+      <div class="m-status-pair">
+        <div class="m-status-tile ${esc(bee.tone)}">
+          <div class="m-st-ico">🐝</div>
+          <div class="m-st-lbl">Arılar</div>
+          <div class="m-st-val">${esc(bee.label)}</div>
+          <div class="m-st-sub">${esc(bee.reason ? bee.reason.slice(0, 58) + (bee.reason.length > 58 ? '…' : '') : '')}</div>
+        </div>
+        <div class="m-status-tile clickable ${esc(flora.overallTone || 'muted')}" data-open-flora="1">
+          <div class="m-st-ico">🌸</div>
+          <div class="m-st-lbl">Çiçekler</div>
+          <div class="m-st-val">${esc(flora.overallStatus)}</div>
+          <div class="m-st-sub">${esc(flora.overallDetail)} →</div>
+        </div>
+      </div>
+
+      <div class="m-card">
+        <div class="m-card-head" style="margin-bottom:4px;">
+          <h3 style="margin:0;">🐝 Bugün Ne Yapayım?</h3>
+          <button type="button" class="m-btn m-btn-sm" data-open-flora="1">🌸 Çiçekler</button>
+        </div>
+        ${actions.map((it) => `
+          <div class="m-todo-row">
+            <span style="font-size:17px; line-height:1.2;">${it.icon}</span>
+            <span>${esc(it.text)}</span>
+          </div>
+        `).join('')}
+      </div>
+
+      ${nextDays.length > 0 ? `
+        <div class="m-card">
+          <h3 style="margin:0 0 6px;">Sonraki Günler</h3>
+          ${nextDays.map((day) => {
+            const ev = FL.evaluateDayForecast ? FL.evaluateDayForecast(day, settings, mState.climateShiftDays || 0) : null;
+            if (!ev) return '';
+            return `
+              <details class="m-day-item">
+                <summary>
+                  <span>${esc(ev.dayShort)}</span>
+                  <span style="font-size:18px; text-align:center;">${ev.icon}</span>
+                  <span>${ev.tempMin}°–${ev.tempMax}°</span>
+                  <span class="m-day-col-st ${esc(ev.bee.tone)}"><span>🐝</span><span>${esc(ev.bee.short)}</span></span>
+                  <span class="m-day-col-st muted"><span>🌸</span><span>${esc(ev.floraStatus)}</span></span>
+                  <span style="text-align:right; color:var(--muted);">▾</span>
+                </summary>
+                <div class="m-day-detail">
+                  <strong>${esc(ev.desc)}</strong> · Yağış: ${ev.precipMm} mm · Rüzgar: ${ev.windMaxKmh} km/s<br>
+                  ${esc(ev.explanation)}
+                </div>
+              </details>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function renderFloraTab() {
+    const settings = (mState.data && mState.data.settings) || {};
+    const locTxt = settings.customLocationLabel || [settings.district, settings.city].filter(Boolean).join(', ') || 'Konum Ayarlı';
+    const altTxt = settings.realAltitudeMeters != null ? ` · ⛰️ ${settings.realAltitudeMeters} m` : '';
+    const shiftDays = Number(mState.climateShiftDays || 0);
+    const flora = FL.computeFlowerTimeline
+      ? FL.computeFlowerTimeline(settings, null, shiftDays)
+      : { profileLabel: 'Marmara', altShift: 0, climateShiftDays: 0, items: [] };
+    const weekStrip = FL.computeWeeklyFlowStrip
+      ? FL.computeWeeklyFlowStrip(mState.weatherDaily || [], settings, shiftDays)
+      : [];
+    const fmtDm = FL.formatDayMonthTr || ((iso) => iso || '—');
+    const diffBadgeCls = shiftDays > 0 ? '' : shiftDays < 0 ? 'early' : 'same';
+    const diffBadgeTxt = shiftDays > 0 ? `${shiftDays} gün geç` : shiftDays < 0 ? `${Math.abs(shiftDays)} gün erken` : 'Geçen yılla aynı';
+
+    return `
+      <div class="m-card" style="background:linear-gradient(135deg, #f59e0b 0%, #ea580c 100%); color:#fff; border:none;">
+        <div class="m-card-head" style="margin-bottom:4px;">
+          <div>
+            <h3 style="margin:0; color:#fff;">🌸 Bölgesel Çiçekler & Akım</h3>
+            <div style="font-size:12px; opacity:0.92; margin-top:2px;">📍 ${esc(locTxt)}${esc(altTxt)}</div>
+          </div>
+          <button type="button" class="m-btn m-btn-sm" id="btnMobFloraLoc" style="background:rgba(255,255,255,0.22); color:#fff; border-color:rgba(255,255,255,0.35);">📍 Konum</button>
+        </div>
+        <div style="font-size:11.5px; opacity:0.95; font-weight:700;">Profil: ${esc(flora.profileLabel)}</div>
+      </div>
+
+      ${flora.items.map((fl) => `
+        <div class="m-flora-card">
+          <div class="m-flora-top">
+            <div class="m-flora-name">${fl.icon} ${esc(fl.name)}</div>
+            <span class="m-flora-pill ${esc(fl.state)}">${esc(fl.badgeText)}</span>
+          </div>
+          <div class="m-flora-nec">
+            <span>Çiçek nektarı</span>
+            <span>${esc(fl.nectarStatus)}</span>
+          </div>
+          <div class="m-flora-bar"><i style="width:${fl.progressPct}%;"></i></div>
+          <div class="m-flora-dates">
+            <div>Başlar<strong>${esc(fmtDm(fl.startIso))}</strong></div>
+            <span>→</span>
+            <div class="peak-col">Zirve<strong>${esc(fmtDm(fl.peakIso))} ★</strong></div>
+            <span>→</span>
+            <div>Biter<strong>${esc(fmtDm(fl.endIso))}</strong></div>
+          </div>
+          <div style="margin-top:8px; font-size:11.5px; color:var(--muted);">${esc(fl.note)}</div>
+        </div>
+      `).join('')}
+
+      <div class="m-card">
+        <h3 style="margin:0 0 4px;">Bu Hafta Akım</h3>
+        <div class="m-sub">Günlük hava tahmini ve çiçek durumuna göre tahmini nektar akışı</div>
+        <div class="m-wk-flow">
+          ${weekStrip.map((w) => `
+            <div class="m-wk-pill ${w.isToday ? 'today' : ''}">
+              <span>${esc(w.dayShort)}</span>
+              <span class="m-wki">${w.icon}</span>
+              <span>${esc(w.label)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="m-card">
+        <h3 style="margin:0 0 4px;">Geçen Yılla Fark</h3>
+        <div class="m-sub">${esc(mState.climateShiftSource || 'Open-Meteo arşiv verileri bekleniyor (internet bağlantısıyla güncellenir).')}</div>
+        <div style="margin-top:8px;">
+          ${flora.items.slice(0, 5).map((fl) => `
+            <div class="m-diff-row">
+              <div>
+                <div style="font-size:13.5px; font-weight:800; color:var(--heading);">${fl.icon} ${esc(fl.name)} zirve</div>
+                <div style="font-size:11.5px; color:var(--muted);">${fl.prevYear}: ${esc(fmtDm(fl.prevPeakIso))} → ${fl.curYear}: ${esc(fmtDm(fl.curPeakCompareIso))}</div>
+              </div>
+              <span class="m-diff-badge ${diffBadgeCls}">${esc(diffBadgeTxt)}</span>
+            </div>
+          `).join('')}
         </div>
       </div>
     `;
@@ -2280,6 +2490,13 @@
         navigateMobileTab('hives', card.getAttribute('data-open-hive'));
       };
     });
+    document.querySelectorAll('[data-open-flora]').forEach((el) => {
+      el.onclick = () => {
+        navigateMobileTab('flora');
+      };
+    });
+    const btnMobFloraLoc = document.getElementById('btnMobFloraLoc');
+    if (btnMobFloraLoc) btnMobFloraLoc.onclick = () => navigateMobileTab('location');
     const back = document.getElementById('btnBackHives');
     if (back) back.onclick = () => { mState.selectedHiveId = null; render(); };
 
@@ -3172,6 +3389,7 @@
     if (c && c.classList) c.classList.toggle('m-home-bg', mState.tab === 'home');
     try {
       if (mState.tab === 'home') c.innerHTML = renderHomeTab();
+      else if (mState.tab === 'flora') c.innerHTML = renderFloraTab();
       else if (mState.tab === 'hives') c.innerHTML = renderHivesTab();
       else if (mState.tab === 'calendar') c.innerHTML = renderCalendarTab();
       else if (mState.tab === 'analyze') c.innerHTML = renderAnalyzeTab();
@@ -3288,20 +3506,73 @@
       const s = (mState.data && mState.data.settings) || {};
       const lat = Number(s.lat || 41.08);
       const lon = Number(s.lon || 28.25);
-      const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Europe%2FIstanbul&forecast_days=4`;
+      const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code&timezone=Europe%2FIstanbul&forecast_days=7`;
       const r = await fetch(u);
       const j = await r.json();
+      if (j && j.current) {
+        const cm = FL.weatherCodeToMeta ? FL.weatherCodeToMeta(j.current.weather_code) : { desc: 'Açık', icon: '☀️' };
+        mState.weatherCurrent = {
+          temp: j.current.temperature_2m,
+          humidity: j.current.relative_humidity_2m,
+          precipMm: j.current.precipitation ?? j.current.rain ?? 0,
+          windKmh: j.current.wind_speed_10m ?? 0,
+          weatherCode: j.current.weather_code ?? 0,
+          desc: cm.desc,
+          time: j.current.time || ''
+        };
+      }
+      if (j && j.hourly && Array.isArray(j.hourly.time)) {
+        const curTimePrefix = String((j.current && j.current.time) || '').slice(0, 13);
+        let startIdx = curTimePrefix ? j.hourly.time.findIndex((t) => String(t).slice(0, 13) >= curTimePrefix) : 0;
+        if (startIdx < 0) startIdx = 0;
+        mState.weatherHourly = j.hourly.time.slice(startIdx, startIdx + 24).map((t, k) => {
+          const idx = startIdx + k;
+          return {
+            time: t,
+            label: t,
+            temp: j.hourly.temperature_2m[idx],
+            precipMm: j.hourly.precipitation[idx],
+            windKmh: j.hourly.wind_speed_10m[idx],
+            weatherCode: j.hourly.weather_code[idx]
+          };
+        });
+      }
       if (j && j.daily && Array.isArray(j.daily.time)) {
         mState.weatherDaily = j.daily.time.map((dt, idx) => ({
           date: dt,
           tempMax: j.daily.temperature_2m_max[idx],
           tempMin: j.daily.temperature_2m_min[idx],
           precipMm: j.daily.precipitation_sum[idx],
-          windMaxKmh: j.daily.wind_speed_10m_max[idx]
+          windMaxKmh: j.daily.wind_speed_10m_max[idx],
+          weatherCode: Array.isArray(j.daily.weather_code) ? j.daily.weather_code[idx] : 1
         }));
-        updateHeaderBadges();
-        if (mState.tab === 'alerts') render();
       }
+
+      // Gerçek Open-Meteo Archive ilkbahar sıcaklık farkı (Geçen Yılla Fark)
+      try {
+        const nowDate = new Date();
+        const curYr = nowDate.getFullYear();
+        const isAfterSpring = nowDate.getMonth() >= 5;
+        const yCur = isAfterSpring ? curYr : curYr - 1;
+        const yPrev = yCur - 1;
+        const meanOf = async (yr) => {
+          const au = `https://archive-api.open-meteo.com/v1/archive?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&start_date=${yr}-03-01&end_date=${yr}-05-31&daily=temperature_2m_mean&timezone=Europe%2FIstanbul`;
+          const ar = await fetch(au);
+          const aj = await ar.json();
+          const vals = ((aj && aj.daily && aj.daily.temperature_2m_mean) || []).filter((v) => v != null && !Number.isNaN(Number(v)));
+          if (vals.length === 0) return null;
+          return vals.reduce((acc, v) => acc + Number(v), 0) / vals.length;
+        };
+        const [mPrev, mCur] = await Promise.all([meanOf(yPrev), meanOf(yCur)]);
+        if (mPrev != null && mCur != null) {
+          const shift = Math.max(-21, Math.min(21, Math.round((mPrev - mCur) * 4)));
+          mState.climateShiftDays = shift;
+          mState.climateShiftSource = `Open-Meteo Arşiv (Mar–May ort: ${yPrev} ${mPrev.toFixed(1)}°C → ${yCur} ${mCur.toFixed(1)}°C)`;
+        }
+      } catch (_archErr) {}
+
+      updateHeaderBadges();
+      if (mState.tab === 'home' || mState.tab === 'flora' || mState.tab === 'alerts') render();
     } catch (_e) {}
   }
 

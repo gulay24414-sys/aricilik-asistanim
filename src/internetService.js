@@ -289,6 +289,7 @@ async function fetchWeatherForLocation({ city = 'İstanbul', district = 'Silivri
       `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(resolvedLat)}` +
       `&longitude=${encodeURIComponent(resolvedLon)}` +
       `&current=temperature_2m,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m` +
+      `&hourly=temperature_2m,precipitation,wind_speed_10m,weather_code` +
       `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code` +
       `&timezone=Europe%2FIstanbul&forecast_days=7`;
 
@@ -309,10 +310,54 @@ async function fetchWeatherForLocation({ city = 'İstanbul', district = 'Silivri
           tempMin: Math.round(Number(data.daily.temperature_2m_min[i])),
           precipMm: Number(data.daily.precipitation_sum[i] || 0),
           windMaxKmh: Math.round(Number(data.daily.wind_speed_10m_max[i] || 0)),
+          weatherCode: Number(data.daily.weather_code[i] || 0),
           desc: dMeta.desc
         });
       }
     }
+
+    const hourly = [];
+    if (data.hourly && Array.isArray(data.hourly.time)) {
+      const nowPrefix = (cur.time || '').slice(0, 13);
+      let startIdx = data.hourly.time.findIndex((t) => t.slice(0, 13) >= nowPrefix);
+      if (startIdx < 0) startIdx = 0;
+      for (let i = startIdx; i < Math.min(data.hourly.time.length, startIdx + 24); i++) {
+        const hm = weatherCodeToTr(data.hourly.weather_code[i]);
+        hourly.push({
+          time: data.hourly.time[i],
+          temp: Math.round(Number(data.hourly.temperature_2m[i])),
+          precipMm: Number(data.hourly.precipitation[i] || 0),
+          windKmh: Math.round(Number(data.hourly.wind_speed_10m[i] || 0)),
+          weatherCode: Number(data.hourly.weather_code[i] || 0),
+          desc: hm.desc
+        });
+      }
+    }
+
+    // Geçen yılla gerçek ilkbahar sıcaklık farkını (çiçeklenme kayması) Open-Meteo Archive'dan hesapla
+    let climateShiftDays = 0;
+    let climateShiftSource = '';
+    try {
+      const nowDate = new Date();
+      const curYr = nowDate.getFullYear();
+      const isAfterSpring = nowDate.getMonth() >= 5;
+      const yCur = isAfterSpring ? curYr : curYr - 1;
+      const yPrev = yCur - 1;
+      const meanArr = (arr) => {
+        const v = (arr || []).filter((x) => x != null && !Number.isNaN(Number(x)));
+        return v.length ? v.reduce((s, x) => s + Number(x), 0) / v.length : null;
+      };
+      const [arPrev, arCur] = await Promise.all([
+        fetchJson(`https://archive-api.open-meteo.com/v1/archive?latitude=${encodeURIComponent(resolvedLat)}&longitude=${encodeURIComponent(resolvedLon)}&start_date=${yPrev}-03-01&end_date=${yPrev}-05-31&daily=temperature_2m_mean&timezone=Europe%2FIstanbul`, 6500),
+        fetchJson(`https://archive-api.open-meteo.com/v1/archive?latitude=${encodeURIComponent(resolvedLat)}&longitude=${encodeURIComponent(resolvedLon)}&start_date=${yCur}-03-01&end_date=${yCur}-05-31&daily=temperature_2m_mean&timezone=Europe%2FIstanbul`, 6500)
+      ]);
+      const mPrev = meanArr(arPrev && arPrev.daily && arPrev.daily.temperature_2m_mean);
+      const mCur = meanArr(arCur && arCur.daily && arCur.daily.temperature_2m_mean);
+      if (mPrev != null && mCur != null) {
+        climateShiftDays = Math.max(-21, Math.min(21, Math.round((mPrev - mCur) * 4)));
+        climateShiftSource = `${yPrev} (${mPrev.toFixed(1)}°C) → ${yCur} (${mCur.toFixed(1)}°C)`;
+      }
+    } catch (_cErr) {}
 
     return {
       ok: true,
@@ -331,6 +376,9 @@ async function fetchWeatherForLocation({ city = 'İstanbul', district = 'Silivri
       detectedDistrict,
       resolvedName,
       daily,
+      hourly,
+      climateShiftDays,
+      climateShiftSource,
       fetchedAt: new Date().toISOString()
     };
   } catch (err) {
