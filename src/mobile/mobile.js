@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.6.10';
+  const MOBILE_VERSION = '1.6.11';
   const U = (typeof window !== 'undefined' && window.ARICILIK_UTILS) || {};
   const CS = (typeof window !== 'undefined' && window.ARICILIK_CLOUD_SYNC) || {};
   const DATA_KEY = 'aricilik_mobile_data';
@@ -3192,6 +3192,119 @@
     }
   }
 
+  function playAlertBeep() {
+    try {
+      const pref = mState.themePref || loadThemePref();
+      if (pref.alertBeep === false) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      const playTone = (freq, start, dur) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur);
+      };
+      playTone(880, now, 0.12);
+      playTone(1175, now + 0.14, 0.16);
+    } catch (_e) {}
+  }
+
+  async function showSystemAlertNotification(title, bodyText) {
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+        const readyReg = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((_, rej) => setTimeout(() => rej(new Error('SW zaman aşımı (Güvenli kaynak izni gerekli)')), 8000))
+        ]);
+        const targetReg = readyReg || reg;
+        if (targetReg && targetReg.showNotification) {
+          await targetReg.showNotification(title, {
+            body: bodyText,
+            icon: './icon-192.png',
+            badge: './icon-192.png',
+            tag: 'aricilik-uyari',
+            renotify: true,
+            requireInteraction: true,
+            vibrate: [200, 100, 200],
+            silent: false,
+            data: { tab: 'alerts' }
+          });
+          return { ok: true };
+        }
+      } catch (swE) {
+        try {
+          const n = new Notification(title, { body: bodyText });
+          n.onclick = () => { window.focus(); mState.tab = 'alerts'; render(); };
+          return { ok: true };
+        } catch (_nE) {
+          return { ok: false, reason: swE && swE.message ? swE.message : 'Service Worker hazır değil' };
+        }
+      }
+    }
+    try {
+      const n = new Notification(title, { body: bodyText });
+      n.onclick = () => { window.focus(); mState.tab = 'alerts'; render(); };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: e && e.message ? e.message : 'Bildirim engellendi' };
+    }
+  }
+
+  async function checkAndSendPhoneHomeAlerts() {
+    try {
+      const dismissed = getDismissedAlertSet();
+      const alerts = computeReminders().filter((a) => !dismissed.has(a.title) && (a.level === 'danger' || a.level === 'amber'));
+      if (alerts.length === 0) return;
+      const todayKey = `aricilik_mob_sent_${todayIso()}`;
+      let sentList = [];
+      try { sentList = JSON.parse(localStorage.getItem(todayKey) || '[]'); } catch (_e) { sentList = []; }
+      // Tüm uyarıları aynı anda yığma; en öncelikli sıradaki 1 uyarıyı gönder
+      const prioritized = [...alerts].sort((a, b) => (a.level === 'danger' ? -1 : 1) - (b.level === 'danger' ? -1 : 1));
+      const nextAlert = prioritized.find((a) => !sentList.includes(a.title));
+      if (!nextAlert) return;
+      playAlertBeep();
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const resNotif = await showSystemAlertNotification(nextAlert.title, nextAlert.text || 'Detaylar için Uyarılar ekranını açın.');
+      if (resNotif.ok) {
+        sentList.push(nextAlert.title);
+        localStorage.setItem(todayKey, JSON.stringify(sentList));
+      }
+    } catch (_e) {}
+  }
+
+  async function fetchMobileWeatherForAlerts() {
+    try {
+      if (!navigator.onLine) return;
+      const s = (mState.data && mState.data.settings) || {};
+      const lat = Number(s.lat || 41.08);
+      const lon = Number(s.lon || 28.25);
+      const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Europe%2FIstanbul&forecast_days=4`;
+      const r = await fetch(u);
+      const j = await r.json();
+      if (j && j.daily && Array.isArray(j.daily.time)) {
+        mState.weatherDaily = j.daily.time.map((dt, idx) => ({
+          date: dt,
+          tempMax: j.daily.temperature_2m_max[idx],
+          tempMin: j.daily.temperature_2m_min[idx],
+          precipMm: j.daily.precipitation_sum[idx],
+          windMaxKmh: j.daily.wind_speed_10m_max[idx]
+        }));
+        updateHeaderBadges();
+        if (mState.tab === 'alerts') render();
+      }
+    } catch (_e) {}
+  }
+
   async function init() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
@@ -3342,119 +3455,6 @@
       syncWithDesktop(true);
     });
     window.addEventListener('offline', updateHeaderBadges);
-
-  function playAlertBeep() {
-    try {
-      const pref = mState.themePref || loadThemePref();
-      if (pref.alertBeep === false) return;
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      const ctx = new AC();
-      const now = ctx.currentTime;
-      const playTone = (freq, start, dur) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, start);
-        g.gain.setValueAtTime(0.001, start);
-        g.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, start + dur);
-        osc.connect(g);
-        g.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + dur);
-      };
-      playTone(880, now, 0.12);
-      playTone(1175, now + 0.14, 0.16);
-    } catch (_e) {}
-  }
-
-  async function showSystemAlertNotification(title, bodyText) {
-    if ('serviceWorker' in navigator) {
-      try {
-        const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
-        const readyReg = await Promise.race([
-          navigator.serviceWorker.ready,
-          new Promise((_, rej) => setTimeout(() => rej(new Error('SW zaman aşımı (Güvenli kaynak izni gerekli)')), 8000))
-        ]);
-        const targetReg = readyReg || reg;
-        if (targetReg && targetReg.showNotification) {
-          await targetReg.showNotification(title, {
-            body: bodyText,
-            icon: './icon-192.png',
-            badge: './icon-192.png',
-            tag: 'aricilik-uyari',
-            renotify: true,
-            requireInteraction: true,
-            vibrate: [200, 100, 200],
-            silent: false,
-            data: { tab: 'alerts' }
-          });
-          return { ok: true };
-        }
-      } catch (swE) {
-        try {
-          const n = new Notification(title, { body: bodyText });
-          n.onclick = () => { window.focus(); mState.tab = 'alerts'; render(); };
-          return { ok: true };
-        } catch (_nE) {
-          return { ok: false, reason: swE && swE.message ? swE.message : 'Service Worker hazır değil' };
-        }
-      }
-    }
-    try {
-      const n = new Notification(title, { body: bodyText });
-      n.onclick = () => { window.focus(); mState.tab = 'alerts'; render(); };
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, reason: e && e.message ? e.message : 'Bildirim engellendi' };
-    }
-  }
-
-  async function checkAndSendPhoneHomeAlerts() {
-    try {
-      const dismissed = getDismissedAlertSet();
-      const alerts = computeReminders().filter((a) => !dismissed.has(a.title) && (a.level === 'danger' || a.level === 'amber'));
-      if (alerts.length === 0) return;
-      const todayKey = `aricilik_mob_sent_${todayIso()}`;
-      let sentList = [];
-      try { sentList = JSON.parse(localStorage.getItem(todayKey) || '[]'); } catch (_e) { sentList = []; }
-      // Tüm uyarıları aynı anda yığma; en öncelikli sıradaki 1 uyarıyı gönder
-      const prioritized = [...alerts].sort((a, b) => (a.level === 'danger' ? -1 : 1) - (b.level === 'danger' ? -1 : 1));
-      const nextAlert = prioritized.find((a) => !sentList.includes(a.title));
-      if (!nextAlert) return;
-      playAlertBeep();
-      if (!('Notification' in window) || Notification.permission !== 'granted') return;
-      const resNotif = await showSystemAlertNotification(nextAlert.title, nextAlert.text || 'Detaylar için Uyarılar ekranını açın.');
-      if (resNotif.ok) {
-        sentList.push(nextAlert.title);
-        localStorage.setItem(todayKey, JSON.stringify(sentList));
-      }
-    } catch (_e) {}
-  }
-
-  async function fetchMobileWeatherForAlerts() {
-    try {
-      if (!navigator.onLine) return;
-      const s = (mState.data && mState.data.settings) || {};
-      const lat = Number(s.lat || 41.08);
-      const lon = Number(s.lon || 28.25);
-      const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Europe%2FIstanbul&forecast_days=4`;
-      const r = await fetch(u);
-      const j = await r.json();
-      if (j && j.daily && Array.isArray(j.daily.time)) {
-        mState.weatherDaily = j.daily.time.map((dt, idx) => ({
-          date: dt,
-          tempMax: j.daily.temperature_2m_max[idx],
-          tempMin: j.daily.temperature_2m_min[idx],
-          precipMm: j.daily.precipitation_sum[idx],
-          windMaxKmh: j.daily.wind_speed_10m_max[idx]
-        }));
-        updateHeaderBadges();
-        if (mState.tab === 'alerts') render();
-      }
-    } catch (_e) {}
-  }
 
     render();
     await syncWithDesktop(true);

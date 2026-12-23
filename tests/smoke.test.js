@@ -241,7 +241,7 @@ async function testMobileApp() {
   await new Promise((r) => setTimeout(r, 80));
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.6.10'), 'Mobile home should display version v1.6.10');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.6.11'), 'Mobile home should display version v1.6.11');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
@@ -251,6 +251,10 @@ async function testMobileApp() {
   const mobRaw = fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'mobile.js'), 'utf8');
   assert.ok(!mobRaw.includes("setTimeout(() => {\n          const b = document.getElementById('btnEnableMobNotify');"), 'btnMobSettingsNotify must not drop user gesture via setTimeout');
   assert.ok(mobRaw.includes('handleEnableNotificationsFlow'), 'mobile.js must invoke handleEnableNotificationsFlow directly');
+  const initIdx = mobRaw.indexOf('async function init() {');
+  assert.ok(mobRaw.indexOf('async function showSystemAlertNotification(') < initIdx, 'showSystemAlertNotification must be defined outside init()');
+  assert.ok(mobRaw.indexOf('function playAlertBeep(') < initIdx, 'playAlertBeep must be defined outside init()');
+  assert.ok(mobRaw.indexOf('async function fetchMobileWeatherForAlerts(') < initIdx, 'fetchMobileWeatherForAlerts must be defined outside init()');
   assert.ok(sandbox.ARICILIK_CLOUD_SYNC.VAPID_PUBLIC_KEY && sandbox.ARICILIK_CLOUD_SYNC.VAPID_PUBLIC_KEY.length > 60, 'cloudSync must export VAPID_PUBLIC_KEY');
   console.log('PASS mobile app init & render');
 }
