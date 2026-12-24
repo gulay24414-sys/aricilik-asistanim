@@ -204,7 +204,7 @@
     `;
   }
 
-  function renderWeatherAndDailyCareWidget(state, evaluateWeatherFn, compact = false) {
+  function renderWeatherAndDailyCareWidget(state, evaluateWeatherFn, compact = false, opts = {}) {
     const s = state.data.settings;
     const ev = evaluateWeatherFn();
     const monthIdx = new Date().getMonth();
@@ -222,69 +222,7 @@
     const doneMap = (state.data.dailyCareCompleted && state.data.dailyCareCompleted[todayKey]) || {};
     const isManual = Boolean(s.weatherManualOverride);
 
-    return `
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">🌤️ Günlük Hava Durumu & Kovan Açma Kontrolü</h3>
-            <div style="font-size:12px; color:var(--text-muted);">
-              Konum: <strong>${esc(s.customLocationLabel || locLabel)}</strong>
-              ${s.realAltitudeMeters != null ? ` · ⛰️ Rakım: <strong>${esc(s.realAltitudeMeters)} m</strong>` : ''}
-              ${state.weatherDesc ? ` · ${esc(state.weatherDesc)}` : ''}
-              ${state.weatherHumidity != null ? ` · Nem %${esc(state.weatherHumidity)}` : ''}
-              ${state.weatherWindKmh != null ? ` · Rüzgar ${esc(state.weatherWindKmh)} km/s` : ''}
-            </div>
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <span class="badge ${isManual ? 'badge-amber' : 'badge-green'}">
-              ${isManual ? '✏️ Manuel Mod (Ayarlarda)' : '🌐 Otomatik (30 dk aralık)'}
-            </span>
-            <button type="button" class="btn btn-sm" id="btnAutoDetectLocation" title="İnternet üzerinden otomatik konum ve gerçek rakım bul">📍 Otomatik Konum</button>
-            <button type="button" class="btn btn-sm" id="btnRefreshWeather">🔄 Şimdi Güncelle</button>
-          </div>
-        </div>
-
-        <div class="form-grid" style="margin-bottom:8px;">
-          ${renderLocationSelectorsHtml(s)}
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-          <input type="text" id="wManualLocationInput" value="${esc(s.customLocationLabel || '')}" placeholder="✏️ Elle konum yazın (örn: Artvin Borçka, Yalova Termal...)" style="flex:1; min-width:200px; padding:7px 10px; border-radius:8px; border:1px solid #e6be8a; background:#fff; font-size:12.5px;" />
-          <button type="button" class="btn btn-sm btn-primary" id="btnApplyManualLocation">📍 Konum & Rakım Getir</button>
-        </div>
-
-        <div class="grid-3" style="margin-bottom:10px;">
-          <div class="timeline-row" style="margin-bottom:0;">
-            <span>🌡️ Gündüz Sıcaklığı</span>
-            <strong style="font-size:15px; color:var(--heading);">${Number(state.weatherTemp)} °C</strong>
-          </div>
-          <div class="timeline-row" style="margin-bottom:0;">
-            <span>💨 Rüzgar Durumu</span>
-            <strong style="color:var(--heading);">${state.weatherWind === 'siddetli' ? 'Şiddetli' : state.weatherWind === 'orta' ? 'Orta' : 'Sakin / Hafif'}</strong>
-          </div>
-          <div class="timeline-row" style="margin-bottom:0;">
-            <span>🌧️ Yağış Durumu</span>
-            <strong style="color:var(--heading);">${state.weatherRain === 'var' ? 'Yağışlı' : 'Yok (Açık/Bulutlu)'}</strong>
-          </div>
-        </div>
-
-        <div class="alert-box ${ev.cls}" style="margin-bottom:10px;">
-          <h4>${esc(ev.openVerdict)} · ${esc(ev.feedVerdict)}</h4>
-          <p>${esc(ev.detail)}</p>
-        </div>
-
-        ${Array.isArray(state.weatherDaily) && state.weatherDaily.length > 0 ? `
-          <div class="forecast-strip">
-            ${state.weatherDaily.slice(0, 5).map((d) => `
-              <div class="forecast-day">
-                <div style="font-weight:700; color:var(--heading);">${formatDateShort(d.date)}</div>
-                <div style="font-size:13px; font-weight:800;">${d.tempMin}° / ${d.tempMax}°C</div>
-                <div style="color:var(--text-muted); font-size:11px;">${esc(d.desc)}</div>
-                <div style="color:var(--text-muted); font-size:10.5px;">💨 ${d.windMaxKmh} km/s · 💧 ${d.precipMm} mm</div>
-              </div>
-            `).join('')}
-          </div>
-        ` : ''}
-
+    const extraBlocks = `
         <details class="alert-box info" style="margin-top:12px; margin-bottom:0;">
           <summary style="cursor:pointer; font-weight:700; color:var(--heading);">💡 Günün Hava Durumuna Göre Arıcılık Tavsiyeleri (${esc(locLabel)}) — Aç/Kapat</summary>
           <ul class="clean-list" style="margin-top:8px; font-size:12.5px;">
@@ -319,6 +257,116 @@
             </div>
           </details>
         ` : ''}
+      `;
+
+    if (opts.dashboard) {
+      const dailyList = Array.isArray(state.weatherDaily) ? state.weatherDaily.slice(0, 7) : [];
+      return `
+        <div class="wx-dash-actions">
+          <button type="button" class="btn btn-sm" id="btnAutoDetectLocation" title="İnternet üzerinden otomatik konum ve gerçek rakım bul">📍 Otomatik Konum</button>
+          <button type="button" class="btn btn-sm" id="btnToggleLocPanel">✏️ Konum Değiştir</button>
+        </div>
+        <div class="card" id="locChangePanel" style="display:none; margin:0;">
+          <div class="form-grid" style="margin-bottom:12px;">
+            ${renderLocationSelectorsHtml(s)}
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <input type="text" id="wManualLocationInput" class="location-manual-input" value="${esc(s.customLocationLabel || '')}" placeholder="✏️ Elle konum yazın (örn: Artvin Borçka, Yalova Termal...)" />
+            <button type="button" class="btn btn-sm btn-primary" id="btnApplyManualLocation">📍 Konum & Rakım Getir</button>
+          </div>
+        </div>
+        <div class="alert-box ${ev.cls}" style="margin:0;">
+          <h4>${esc(ev.openVerdict)} · ${esc(ev.feedVerdict)}</h4>
+          <p>${esc(ev.detail)}</p>
+        </div>
+        ${dailyList.length > 0 ? `
+          <div class="card" style="margin:0;">
+            <h3 class="card-title" style="margin-bottom:4px;">📅 7 Günlük Hava Tahmini</h3>
+            <div class="forecast-strip">
+              ${dailyList.map((d) => `
+                <div class="forecast-day">
+                  <div style="font-weight:700; color:var(--heading);">${formatDateShort(d.date)}</div>
+                  <div style="font-size:13px; font-weight:800;">${d.tempMin}° / ${d.tempMax}°C</div>
+                  <div style="color:var(--text-muted); font-size:11px;">${esc(d.desc)}</div>
+                  <div style="color:var(--text-muted); font-size:10.5px;">💨 ${d.windMaxKmh} km/s · 💧 ${d.precipMm} mm</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+        ${extraBlocks}
+      `;
+    }
+
+    return `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">🌤️ Günlük Hava Durumu & Kovan Açma Kontrolü</h3>
+            <div style="font-size:12px; color:var(--text-muted);">
+              Konum: <strong>${esc(s.customLocationLabel || locLabel)}</strong>
+              ${s.realAltitudeMeters != null ? ` · ⛰️ Rakım: <strong>${esc(s.realAltitudeMeters)} m</strong>` : ''}
+              ${state.weatherDesc ? ` · ${esc(state.weatherDesc)}` : ''}
+              ${state.weatherHumidity != null ? ` · Nem %${esc(state.weatherHumidity)}` : ''}
+              ${state.weatherWindKmh != null ? ` · Rüzgar ${esc(state.weatherWindKmh)} km/s` : ''}
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span class="badge ${isManual ? 'badge-amber' : 'badge-green'}">
+              ${isManual ? '✏️ Manuel Mod (Ayarlarda)' : '🌐 Otomatik (30 dk aralık)'}
+            </span>
+            <button type="button" class="btn btn-sm" id="btnAutoDetectLocation" title="İnternet üzerinden otomatik konum ve gerçek rakım bul">📍 Otomatik Konum</button>
+            <button type="button" class="btn btn-sm" id="btnRefreshWeather">🔄 Şimdi Güncelle</button>
+          </div>
+        </div>
+
+        <details class="location-accordion location-accordion-compact">
+          <summary class="btn btn-sm">📍 Konum Değiştir</summary>
+          <div class="location-accordion-body location-accordion-body-compact">
+            <div class="loc-compact-grid">
+              ${renderLocationSelectorsHtml(s)}
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px;">
+              <input type="text" id="wManualLocationInput" class="location-manual-input" style="max-width:260px; padding:4px 8px; font-size:12px;" value="${esc(s.customLocationLabel || '')}" placeholder="✏️ Elle konum (örn: Artvin Borçka)" />
+              <button type="button" class="btn btn-sm btn-primary" id="btnApplyManualLocation">📍 Getir</button>
+            </div>
+          </div>
+        </details>
+
+        <div class="grid-3" style="margin-bottom:10px;">
+          <div class="timeline-row" style="margin-bottom:0;">
+            <span>🌡️ Gündüz Sıcaklığı</span>
+            <strong style="font-size:15px; color:var(--heading);">${Number(state.weatherTemp)} °C</strong>
+          </div>
+          <div class="timeline-row" style="margin-bottom:0;">
+            <span>💨 Rüzgar Durumu</span>
+            <strong style="color:var(--heading);">${state.weatherWind === 'siddetli' ? 'Şiddetli' : state.weatherWind === 'orta' ? 'Orta' : 'Sakin / Hafif'}</strong>
+          </div>
+          <div class="timeline-row" style="margin-bottom:0;">
+            <span>🌧️ Yağış Durumu</span>
+            <strong style="color:var(--heading);">${state.weatherRain === 'var' ? 'Yağışlı' : 'Yok (Açık/Bulutlu)'}</strong>
+          </div>
+        </div>
+
+        <div class="alert-box ${ev.cls}" style="margin-bottom:10px;">
+          <h4>${esc(ev.openVerdict)} · ${esc(ev.feedVerdict)}</h4>
+          <p>${esc(ev.detail)}</p>
+        </div>
+
+        ${!opts.hideForecastStrip && Array.isArray(state.weatherDaily) && state.weatherDaily.length > 0 ? `
+          <div class="forecast-strip">
+            ${state.weatherDaily.slice(0, 5).map((d) => `
+              <div class="forecast-day">
+                <div style="font-weight:700; color:var(--heading);">${formatDateShort(d.date)}</div>
+                <div style="font-size:13px; font-weight:800;">${d.tempMin}° / ${d.tempMax}°C</div>
+                <div style="color:var(--text-muted); font-size:11px;">${esc(d.desc)}</div>
+                <div style="color:var(--text-muted); font-size:10.5px;">💨 ${d.windMaxKmh} km/s · 💧 ${d.precipMm} mm</div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        ${extraBlocks}
       </div>
     `;
   }
@@ -719,101 +767,97 @@
     `;
   }
 
-  function renderAppearanceControlsHtml(s, themes, accents, prefix = 'set') {
+  function renderAppearanceControlsHtml(s, themes, accents, prefix = 'set', section = 'all') {
     const scenes = (window.APIARY_SCENES && window.APIARY_SCENES.BACKDROP_SCENES) || [];
     const logos = (window.APIARY_SCENES && window.APIARY_SCENES.BRAND_LOGOS) || [];
-    const panelPct = Math.round((s.panelOpacity != null ? Number(s.panelOpacity) : 0.60) * 100);
+    const panelPct = Math.round((s.panelOpacity != null ? Number(s.panelOpacity) : 0.95) * 100);
     const textPct = Math.round((s.textOpacity != null ? Number(s.textOpacity) : 1.0) * 100);
-    const panelBlur = s.panelBlur != null ? Number(s.panelBlur) : 2;
+    const panelBlur = s.panelBlur != null ? Number(s.panelBlur) : 12;
 
-    return `
-      <div class="theme-grid" style="margin-bottom:14px;">
-        ${themes.map((t) => `
-          <button type="button" class="theme-option ${(s.theme || 'orange-honey') === t.id ? 'active' : ''}" data-${prefix}-theme="${esc(t.id)}">
-            <div class="theme-swatch" style="background:${t.swatch};"></div>
-            <div>
-              <div>${esc(t.name)}</div>
-              <div style="font-size:11px; color:var(--text-muted); font-weight:500;">${esc(t.desc)}</div>
-            </div>
-          </button>
-        `).join('')}
-      </div>
+    const curTheme = themes.find((t) => t.id === (s.theme || 'plain-cream')) || themes[0] || { name: '' };
+    const curAccent = accents.find((ac) => ac.id === (s.accentColor || 'default')) || accents[0] || { hex: '#ea580c', name: '' };
+    const acc = (title, badge, body) => `
+      <details class="theme-accordion" data-accordion="theme-${prefix}">
+        <summary class="theme-accordion-sum"><span>${title}</span><span class="theme-accordion-badge">${badge || ''}</span></summary>
+        <div class="theme-accordion-body">${body}</div>
+      </details>`;
+    const solidColors = [
+      { hex: '#fff7ed', name: 'Sıcak Krem' },
+      { hex: '#f0fdf4', name: 'Ferah Yeşil' },
+      { hex: '#eff6ff', name: 'Buz Mavisi' },
+      { hex: '#faf5ff', name: 'Lavanta' },
+      { hex: '#f8fafc', name: 'Sade Beyaz' },
+      { hex: '#1e293b', name: 'Antrasit Koyu' },
+      { hex: '#0f172a', name: 'Gece Laciverti' },
+      { hex: '#292524', name: 'Toprak Kahve' }
+    ];
 
-      <div class="field" style="margin-bottom:12px;">
-        <label>Vurgu Rengi (Butonlar & Aktif Menü — ${accents.length} Seçenek)</label>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
-          ${accents.map((ac) => `
-            <button type="button" class="btn btn-sm ${(s.accentColor || 'default') === ac.id ? 'btn-primary' : ''}" data-${prefix}-accent="${esc(ac.id)}">
-              <span class="queen-dot" style="background:${ac.hex};"></span>${esc(ac.name)}
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="field" style="margin-bottom:12px;">
-        <label>🎨 Tek Renk Arka Plan & Özel Renk Skalası (Sade Arka Plan)</label>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:4px;">
-          ${[
-            { hex: '#fff7ed', name: 'Sıcak Krem' },
-            { hex: '#f0fdf4', name: 'Ferah Yeşil' },
-            { hex: '#eff6ff', name: 'Buz Mavisi' },
-            { hex: '#faf5ff', name: 'Lavanta' },
-            { hex: '#f8fafc', name: 'Sade Beyaz' },
-            { hex: '#1e293b', name: 'Antrasit Koyu' },
-            { hex: '#0f172a', name: 'Gece Laciverti' },
-            { hex: '#292524', name: 'Toprak Kahve' }
-          ].map((c) => `
-            <button type="button" class="btn btn-sm ${s.customBgColor === c.hex ? 'btn-primary' : ''}" data-${prefix}-solidbg="${c.hex}">
-              <span class="queen-dot" style="background:${c.hex}; border:1px solid #64748b;"></span>${c.name}
-            </button>
-          `).join('')}
-          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; margin-left:4px;">
-            <span>Renk Seç:</span>
-            <input type="color" id="${prefix}CustomBgPicker" value="${esc(s.customBgColor || '#fff7ed')}" style="width:36px; height:28px; padding:0; border:1px solid var(--border); border-radius:6px; cursor:pointer;" />
-          </label>
-          <button type="button" class="btn btn-sm" id="${prefix}ClearSolidBg" style="background:#fffaf2; color:#5c2d0c; border:1px solid #d97706;">🔄 Fotoğraflı Temaya Dön</button>
-        </div>
-      </div>
-
-      <div class="field" style="margin-bottom:12px;">
-        <label>Arka Plan Gölgeleme & Hareketli Sahne Teması (${scenes.length} Seçenek — Doğa, Ev, Kovan, Hava Olayları, Sade/Temasız)</label>
-        <div class="theme-grid" style="margin-top:4px;">
-          ${scenes.map((sc) => `
-            <button type="button" class="theme-option ${(s.backdropScene || 'nature') === sc.id ? 'active' : ''}" data-${prefix}-scene="${esc(sc.id)}">
-              <div>
+    const themePart = `
+      <div class="theme-accordion-list">
+        ${acc('🎨 Hazır Temalar', esc(curTheme.name), `
+          <div class="theme-grid">
+            ${themes.map((t) => `
+              <button type="button" class="theme-option ${(s.theme || 'plain-cream') === t.id ? 'active' : ''}" data-${prefix}-theme="${esc(t.id)}">
+                <div class="theme-swatch" style="background:${t.swatch};"></div>
+                <div>${esc(t.name)}</div>
+              </button>
+            `).join('')}
+          </div>`)}
+        ${acc(`🌈 Vurgu Rengi - ${accents.length} Seçenek`, `<span class="queen-dot" style="background:${curAccent.hex};" title="${esc(curAccent.name)}"></span>`, `
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${accents.map((ac) => `
+              <button type="button" class="btn btn-sm ${(s.accentColor || 'default') === ac.id ? 'btn-primary' : ''}" data-${prefix}-accent="${esc(ac.id)}">
+                <span class="queen-dot" style="background:${ac.hex};"></span>${esc(ac.name)}
+              </button>
+            `).join('')}
+          </div>`)}
+        ${acc('🖌️ Tek Renk Arka Plan & Özel Renk', s.customBgColor ? `<span class="queen-dot" style="background:${esc(s.customBgColor)}; border:1px solid #64748b;"></span>` : '', `
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            ${solidColors.map((c) => `
+              <button type="button" class="btn btn-sm ${s.customBgColor === c.hex ? 'btn-primary' : ''}" data-${prefix}-solidbg="${c.hex}">
+                <span class="queen-dot" style="background:${c.hex}; border:1px solid #64748b;"></span>${c.name}
+              </button>
+            `).join('')}
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; margin-left:4px;">
+              <span>Renk Seç:</span>
+              <input type="color" id="${prefix}CustomBgPicker" value="${esc(s.customBgColor || '#fff7ed')}" style="width:36px; height:28px; padding:0; border:1px solid var(--border); border-radius:6px; cursor:pointer;" />
+            </label>
+            <button type="button" class="btn btn-sm" id="${prefix}ClearSolidBg">🔄 Fotoğraflı Temaya Dön</button>
+          </div>`)}
+        ${acc(`🏞️ Arka Plan Sahneleri - ${scenes.length} Seçenek`, '', `
+          <div class="theme-grid">
+            ${scenes.map((sc) => `
+              <button type="button" class="theme-option ${(s.backdropScene || 'nature') === sc.id ? 'active' : ''}" data-${prefix}-scene="${esc(sc.id)}">
                 <div style="font-size:12.5px;">${esc(sc.name)}</div>
-                <div style="font-size:11px; color:var(--text-muted); font-weight:500;">${esc(sc.desc)}</div>
-              </div>
-            </button>
-          `).join('')}
-        </div>
+              </button>
+            `).join('')}
+          </div>`)}
+        ${acc('🔆 Saydamlık, Bulanıklık & Gölgeleme Ayarları', '', `
+          <div class="form-grid">
+            <div class="field">
+              <label>Ekran / Kart Saydamlığı: <strong id="${prefix}PanelOpacityVal">%${panelPct}</strong></label>
+              <input type="range" id="${prefix}PanelOpacityRange" min="15" max="96" value="${panelPct}" />
+            </div>
+            <div class="field">
+              <label>Arka Plan Bulanıklık (Blur): <strong id="${prefix}PanelBlurVal">${panelBlur} px</strong></label>
+              <input type="range" id="${prefix}PanelBlurRange" min="0" max="20" step="1" value="${panelBlur}" />
+            </div>
+            <div class="field">
+              <label>Yazıların Saydamlığı: <strong id="${prefix}TextOpacityVal">%${textPct}</strong></label>
+              <input type="range" id="${prefix}TextOpacityRange" min="55" max="100" value="${textPct}" />
+            </div>
+            <div class="field">
+              <label>Arı & Gölgeleme Yoğunluğu</label>
+              <select id="${prefix}BeeDensitySelect">
+                <option value="low" ${s.beeDensity === 'low' ? 'selected' : ''}>Sade (Hafif Gölge)</option>
+                <option value="normal" ${(s.beeDensity || 'normal') === 'normal' ? 'selected' : ''}>Normal (Önerilen)</option>
+                <option value="high" ${s.beeDensity === 'high' ? 'selected' : ''}>Bol Görselli (Belirgin)</option>
+              </select>
+            </div>
+          </div>`)}
       </div>
-
-      <div class="form-grid" style="margin-bottom:12px;">
-        <div class="field">
-          <label>Ekran / Kart Saydamlığı: <strong id="${prefix}PanelOpacityVal">%${panelPct}</strong></label>
-          <input type="range" id="${prefix}PanelOpacityRange" min="15" max="96" value="${panelPct}" />
-          <span style="font-size:11px; color:var(--text-muted);">Düşürdükçe arka plan temaları, kız, ateş böcekleri ve kovanlar daha net görünür.</span>
-        </div>
-        <div class="field">
-          <label>Arka Plan Bulanıklık (Blur): <strong id="${prefix}PanelBlurVal">${panelBlur} px</strong></label>
-          <input type="range" id="${prefix}PanelBlurRange" min="0" max="10" step="1" value="${panelBlur}" />
-          <span style="font-size:11px; color:var(--text-muted);">0–2 px önerilir; tema çizimleri keskin ve belirgin görünür.</span>
-        </div>
-        <div class="field">
-          <label>Yazıların Saydamlığı: <strong id="${prefix}TextOpacityVal">%${textPct}</strong></label>
-          <input type="range" id="${prefix}TextOpacityRange" min="55" max="100" value="${textPct}" />
-        </div>
-        <div class="field">
-          <label>Arı & Gölgeleme Yoğunluğu</label>
-          <select id="${prefix}BeeDensitySelect">
-            <option value="low" ${s.beeDensity === 'low' ? 'selected' : ''}>Sade (Hafif Gölge)</option>
-            <option value="normal" ${(s.beeDensity || 'normal') === 'normal' ? 'selected' : ''}>Normal (Önerilen)</option>
-            <option value="high" ${s.beeDensity === 'high' ? 'selected' : ''}>Bol Görselli (Belirgin)</option>
-          </select>
-        </div>
-      </div>
-
+    `;
+    const fontPart = `
       <div class="field" style="margin-bottom:12px;">
         <label>🔤 Yazı Karakteri, Kalınlık & Bağımsız Yazı Rengi</label>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:4px;">
@@ -857,6 +901,9 @@
         </div>
       </div>
     `;
+    if (section === 'theme') return themePart;
+    if (section === 'font') return fontPart;
+    return themePart + fontPart;
   }
 
   window.APIARY_FEATURES = {

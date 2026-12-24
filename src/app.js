@@ -162,15 +162,58 @@
     return idx;
   }
 
+  function inferRegionFromCity(city) {
+    const c = String(city || '').trim().toLocaleLowerCase('tr-TR');
+    if (!c || !K.PROVINCES_BY_REGION) return '';
+    for (const [regId, list] of Object.entries(K.PROVINCES_BY_REGION)) {
+      if (Array.isArray(list) && list.some((p) => String(p).toLocaleLowerCase('tr-TR') === c)) {
+        return regId;
+      }
+    }
+    return '';
+  }
+
   function getMonthlyPlan(calendarMonthIndex) {
     const base = K.MONTHLY_PLAN[getAdjustedPlanIndex(calendarMonthIndex)];
     const s = (state.data && state.data.settings) || {};
     const locKey = `${s.city || ''}-${s.district || ''}`.toLowerCase().trim();
     const custom = state.data && state.data.customLocationPlans && state.data.customLocationPlans[locKey];
-    if (custom && Array.isArray(custom) && custom[calendarMonthIndex]) {
-      return { ...base, ...custom[calendarMonthIndex] };
+    let plan = (custom && Array.isArray(custom) && custom[calendarMonthIndex])
+      ? { ...base, ...custom[calendarMonthIndex] }
+      : { ...base, tasks: Array.isArray(base.tasks) ? [...base.tasks] : [] };
+
+    // Seçili şehir/bölgenin bitki örtüsüne göre besleme ve uyarıları otomatik uyarla
+    if (FL && typeof FL.resolveFloraProfile === 'function') {
+      const prof = FL.resolveFloraProfile(s);
+      const mNum = calendarMonthIndex + 1;
+      const monthFlowers = (prof.flowers || []).filter((fl) => {
+        const sm = Number(String(fl.start || '').split('-')[0] || 0);
+        const em = Number(String(fl.end || '').split('-')[0] || 0);
+        if (!sm || !em) return false;
+        return sm <= em ? (mNum >= sm && mNum <= em) : (mNum >= sm || mNum <= em);
+      });
+      const locName = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || prof.label;
+      if (monthFlowers.length > 0) {
+        const names = monthFlowers.map((f) => `${f.icon || '🌸'} ${f.name}`).join(', ');
+        const hasHighNectar = monthFlowers.some((f) => /yüksek/i.test(String(f.nectar || '')));
+        plan.honeyFlow = `${names} (${locName} florası). ${plan.honeyFlow || ''}`.trim();
+        if (hasHighNectar) {
+          plan.feedingDetail = `${locName} için bu ayda ${monthFlowers.map((f) => f.name).join(', ')} nektar akımı vardır; nektar akımı başladığında şeker şurubunu kesin. ${plan.feedingDetail || ''}`.trim();
+        } else {
+          plan.feedingDetail = `${locName} florası (${monthFlowers.map((f) => f.name).join(', ')}) polen/nektar desteği sağlar. ${plan.feedingDetail || ''}`.trim();
+        }
+        plan.tasks = [
+          `${locName} bitkileri (${monthFlowers.map((f) => f.name).join(', ')}) için nektar ve polen durumunu takip edin.`,
+          ...plan.tasks
+        ];
+      } else {
+        plan.tasks = [
+          `${locName} bölgesinde bu ay aktif ana çiçeklenme yok; stok ve salkım durumunu koruyun.`,
+          ...plan.tasks
+        ];
+      }
     }
-    return base;
+    return plan;
   }
 
   const THEMES = [
@@ -235,14 +278,34 @@
     return 'night';
   }
 
+  function hexLuminance(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    const f = (c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+  }
+
+  // Özel yazı renkleri zemine göre yetersiz kontrastlıysa (koyu zeminde koyu yazı vb.) yok say
+  function readableCustomColor(hex, darkSurface) {
+    const lum = hexLuminance(hex);
+    if (lum == null) return '';
+    if (darkSurface && lum < 0.45) return '';
+    if (!darkSurface && lum > 0.30) return '';
+    return hex;
+  }
+
   function applyTheme() {
     const s = (state.data && state.data.settings) || {};
-    const theme = s.theme || 'orange-honey';
+    const theme = s.theme || 'plain-cream';
     const accent = s.accentColor || 'default';
     const bees = s.beeDensity || 'normal';
     const sceneId = s.backdropScene || 'nature';
-    const panelOpacity = s.panelOpacity != null ? Number(s.panelOpacity) : 0.60;
-    const panelBlur = s.panelBlur != null ? Number(s.panelBlur) : 2;
+    const panelOpacity = s.panelOpacity != null ? Number(s.panelOpacity) : 0.95;
+    const panelBlur = s.panelBlur != null ? Number(s.panelBlur) : 12;
     const textOpacity = s.textOpacity != null ? Number(s.textOpacity) : 1.0;
     const speedMult = Number(s.beeSpeedMultiplier || 1.0);
     const tickerSec = Number(s.tickerSpeedSec || 78);
@@ -250,6 +313,8 @@
     state.currentDayPhase = phase;
 
     const root = document.documentElement;
+    const darkSurface = phase === 'night' || theme === 'plain-slate' || theme === 'night-apiary';
+    root.setAttribute('data-surface', darkSurface ? 'dark' : 'light');
     if (theme === 'orange-honey') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', theme);
 
@@ -259,7 +324,7 @@
     root.setAttribute('data-bees', bees);
     root.setAttribute('data-phase', phase);
     root.style.setProperty('--panel-opacity', String(Math.min(0.96, Math.max(0.15, panelOpacity))));
-    root.style.setProperty('--panel-blur', `${Math.min(10, Math.max(0, panelBlur))}px`);
+    root.style.setProperty('--panel-blur', `${Math.min(20, Math.max(0, panelBlur))}px`);
     root.style.setProperty('--text-opacity', String(Math.min(1.0, Math.max(0.55, textOpacity))));
     root.style.setProperty('--ticker-duration', `${Math.min(150, Math.max(30, tickerSec))}s`);
     root.style.setProperty('--app-font', s.fontFamily || '"Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif');
@@ -271,9 +336,11 @@
     const appFontPx = Math.min(20, Math.max(12, Number(s.fontSize || 14)));
     root.style.setProperty('--app-font-size', `${appFontPx}px`);
     root.style.setProperty('--font-scale', (appFontPx / 14).toFixed(3));
-    if (s.fontColor) root.style.setProperty('--custom-text-color', s.fontColor);
+    const safeFontColor = readableCustomColor(s.fontColor, darkSurface);
+    const safeAlertColor = readableCustomColor(s.alertColor, darkSurface);
+    if (safeFontColor) root.style.setProperty('--custom-text-color', safeFontColor);
     else root.style.removeProperty('--custom-text-color');
-    if (s.alertColor) root.style.setProperty('--alert-text-color', s.alertColor);
+    if (safeAlertColor) root.style.setProperty('--alert-text-color', safeAlertColor);
     else root.style.removeProperty('--alert-text-color');
     if (s.customBgColor) {
       root.style.setProperty('--custom-bg-color', s.customBgColor);
@@ -437,14 +504,34 @@
     const alerts = [];
     const currentMonth = new Date().getMonth();
     const plan = getMonthlyPlan(currentMonth);
-    const region = K.REGIONS[state.data.settings.region] || K.REGIONS.marmara;
-    const interval = Number(state.data.settings.inspectionIntervalDays || 10);
+    const s = (state.data && state.data.settings) || {};
+    const region = K.REGIONS[s.region] || K.REGIONS.marmara;
+    const interval = Number(s.inspectionIntervalDays || 10);
+    const locLabel = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || region.name;
 
     alerts.push({
       type: plan.feedingType === 'danger' ? 'danger' : plan.feedingType === 'warning' ? 'info' : 'success',
-      title: `${K.MONTH_NAMES[currentMonth]} Dönemi (${region.name}): ${plan.phase}`,
+      title: `${K.MONTH_NAMES[currentMonth]} Dönemi (${locLabel} · ${region.name}): ${plan.phase}`,
       text: `Besleme: ${plan.feedingStatus}. ${plan.feedingDetail}`
     });
+
+    if (FL && typeof FL.computeFlowerTimeline === 'function') {
+      const flSummary = FL.computeFlowerTimeline(s, null, state.climateShiftDays || 0);
+      const altTxt = s.realAltitudeMeters != null ? `${s.realAltitudeMeters} m rakım` : (K.ALTITUDES[s.altitude] ? K.ALTITUDES[s.altitude].name : '');
+      if (flSummary.active && flSummary.active.length > 0) {
+        alerts.push({
+          type: 'success',
+          title: `🌸 ${locLabel} Flora Uyarısı: ${flSummary.overallDetail} (${flSummary.overallStatus})`,
+          text: `${altTxt ? altTxt + ' — ' : ''}Aktif çiçeklenme sürüyor; bal kalitesi için şurup beslemesini durdurup ballık/kat doluluğunu kontrol edin.`
+        });
+      } else if (flSummary.nextFlower) {
+        alerts.push({
+          type: 'info',
+          title: `📍 ${locLabel} Konum & Flora Bilgisi${altTxt ? ` (${altTxt})` : ''}`,
+          text: `Şu an aktif nektar akımı yok. En yakın çiçeklenme: ${flSummary.nextFlower.name} (${flSummary.nextFlower.dStart} gün sonra). ${s.realAltitudeMeters >= 1000 ? 'Yüksek rakım nedeniyle gece soğuklarına karşı daraltma ve stok kontrolünü sıkı tutun.' : ''}`
+        });
+      }
+    }
 
     const activeHives = state.data.hives.filter((h) => h.status === 'Aktif');
     const adjustedIdx = getAdjustedPlanIndex(currentMonth);
@@ -590,8 +677,52 @@
     return html;
   }
 
-  function renderWeatherWidget() {
-    return F.renderWeatherAndDailyCareWidget(state, evaluateWeather, false);
+  // Açılır-kapanır (details) bölümler her zaman KAPALI başlar; yalnızca kullanıcı tıklayınca açılır.
+  // Aynı sekmede yeniden çizimde (render) kullanıcının açtıkları korunur, sekme değişince sıfırlanır.
+  function applyDetailsState(main) {
+    if (!main) return;
+    if (state._detailsTab !== state.activeTab) {
+      state._detailsTab = state.activeTab;
+      state._openDetails = {};
+    }
+    const open = state._openDetails || (state._openDetails = {});
+    const list = Array.from(main.querySelectorAll('details'));
+    list.forEach((d, idx) => {
+      d.removeAttribute('open');
+      if (open[idx]) d.setAttribute('open', '');
+    });
+    list.forEach((d, idx) => {
+      d.addEventListener('toggle', () => {
+        if (d.open) {
+          open[idx] = true;
+          const grp = d.getAttribute('data-accordion');
+          if (grp) {
+            list.forEach((o, oi) => {
+              if (o !== d && o.getAttribute('data-accordion') === grp && o.open) {
+                o.removeAttribute('open');
+                delete open[oi];
+              }
+            });
+          }
+        } else {
+          delete open[idx];
+        }
+      });
+    });
+  }
+
+  function renderWeatherWidget(opts) {
+    return F.renderWeatherAndDailyCareWidget(state, evaluateWeather, false, opts || {});
+  }
+
+  // Sekme (tab) çubuğu yardımcısı: group, [{id,label}], aktif id
+  function renderSubTabBar(group, tabs, activeId) {
+    return `<div class="sub-tabs" role="tablist">${tabs.map((t) => `<button type="button" role="tab" class="sub-tab ${t.id === activeId ? 'active' : ''}" data-subtab-group="${group}" data-subtab="${t.id}">${t.label}</button>`).join('')}</div>`;
+  }
+
+  function getSubTab(group, def) {
+    state.subTabs = state.subTabs || {};
+    return state.subTabs[group] || def;
   }
 
   // --- Görünümler ---
@@ -599,7 +730,7 @@
     return CG.computeHiveHealthScore ? CG.computeHiveHealthScore(state, hive, getHiveTotalFrames) : 75;
   }
 
-  function renderFloraStatusStripHtml(includeHourlyAndDays = true) {
+  function getFloraStatusParts() {
     const s = (state.data && state.data.settings) || {};
     const locTxt = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || 'Silivri, İstanbul';
     const todayD = (state.weatherDaily || [])[0] || null;
@@ -618,81 +749,78 @@
     const hourly = Array.isArray(state.weatherHourly) ? state.weatherHourly : [];
     const nextDays = (Array.isArray(state.weatherDaily) ? state.weatherDaily : []).slice(1, 6);
 
-    return `
-      <div class="flora-dash-strip">
-        <div class="wx-hero-card">
-          <div class="wx-hero-top">
-            <div>
-              <div style="font-size:12px; opacity:0.92; font-weight:700; margin-bottom:2px;">📍 ${escapeHtml(locTxt)}${s.realAltitudeMeters != null ? ` · ⛰️ ${escapeHtml(s.realAltitudeMeters)} m` : ''}</div>
-              <div class="wx-temp">${tempC}°C</div>
-              <div class="wx-desc">${escapeHtml(descTxt)}</div>
+    const heroHtml = `
+      <div class="wx-hero-card">
+        <div class="wx-hero-top">
+          <div>
+            <div style="font-size:12px; opacity:0.92; font-weight:700; margin-bottom:2px;">📍 ${escapeHtml(locTxt)}${s.realAltitudeMeters != null ? ` · ⛰️ ${escapeHtml(s.realAltitudeMeters)} m` : ''}</div>
+            <div class="wx-temp">${tempC}°C</div>
+            <div class="wx-desc">${escapeHtml(descTxt)}</div>
+          </div>
+          <div class="wx-ico">${codeMeta.icon}</div>
+        </div>
+        <div class="wx-meta">
+          <div>🌧️ Yağmur<strong>${precipMm >= 0.5 ? `${precipMm.toFixed(1)} mm` : 'yok'}</strong></div>
+          <div>💨 Rüzgar<strong>${windKmh} km/s</strong></div>
+          <div>🌙 Gece<strong>${nightLow}°C</strong></div>
+        </div>
+      </div>`;
+    const pairHtml = `
+      <div class="status-pair">
+        <div class="status-tile ${escapeHtml(bee.tone)}">
+          <div class="st-ico">🐝</div>
+          <div class="st-lbl">Arılar</div>
+          <div class="st-val">${escapeHtml(bee.label)}</div>
+          <div class="st-sub">${escapeHtml(bee.reason)}</div>
+        </div>
+        <div class="status-tile clickable ${escapeHtml(flora.overallTone || 'muted')}" data-open-flora="1" title="Bölgesel çiçek takvimini aç">
+          <div class="st-ico">🌸</div>
+          <div class="st-lbl">Çiçekler</div>
+          <div class="st-val">${escapeHtml(flora.overallStatus)}</div>
+          <div class="st-sub">${escapeHtml(flora.overallDetail)} →</div>
+        </div>
+      </div>`;
+    const hourlyHtml = hourly.length > 0 ? `
+      <div class="hour-strip">
+        ${hourly.slice(0, 14).map((h, idx) => {
+          const hm = FL.weatherCodeToMeta ? FL.weatherCodeToMeta(h.weatherCode) : { icon: '🌤️' };
+          const lbl = idx === 0 ? 'Şimdi' : String(h.time || '').slice(11, 16);
+          return `
+            <div class="hour-pill ${idx === 0 ? 'now' : ''}">
+              <span>${escapeHtml(lbl)}</span>
+              <span class="hi">${hm.icon}</span>
+              <span class="ht">${Math.round(Number(h.temp || 0))}°</span>
             </div>
-            <div class="wx-ico">${codeMeta.icon}</div>
-          </div>
-          <div class="wx-meta">
-            <div>🌧️ Yağmur<strong>${precipMm >= 0.5 ? `${precipMm.toFixed(1)} mm` : 'yok'}</strong></div>
-            <div>💨 Rüzgar<strong>${windKmh} km/s</strong></div>
-            <div>🌙 Gece<strong>${nightLow}°C</strong></div>
-          </div>
+          `;
+        }).join('')}
+      </div>` : '';
+    const daysHtml = nextDays.length > 0 ? `
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-header" style="margin-bottom:6px;">
+          <h3 class="card-title">📅 Sonraki Günler — Arı & Çiçek Tahmini</h3>
+          <button type="button" class="btn btn-sm" data-open-flora="1">🌸 Tüm Çiçek Takvimi</button>
         </div>
-        <div class="status-pair">
-          <div class="status-tile ${escapeHtml(bee.tone)}">
-            <div class="st-ico">🐝</div>
-            <div class="st-lbl">Arılar</div>
-            <div class="st-val">${escapeHtml(bee.label)}</div>
-            <div class="st-sub">${escapeHtml(bee.reason)}</div>
-          </div>
-          <div class="status-tile clickable ${escapeHtml(flora.overallTone || 'muted')}" data-open-flora="1" title="Bölgesel çiçek takvimini aç">
-            <div class="st-ico">🌸</div>
-            <div class="st-lbl">Çiçekler</div>
-            <div class="st-val">${escapeHtml(flora.overallStatus)}</div>
-            <div class="st-sub">${escapeHtml(flora.overallDetail)} →</div>
-          </div>
-        </div>
-      </div>
-      ${includeHourlyAndDays && hourly.length > 0 ? `
-        <div class="hour-strip">
-          ${hourly.slice(0, 14).map((h, idx) => {
-            const hm = FL.weatherCodeToMeta ? FL.weatherCodeToMeta(h.weatherCode) : { icon: '🌤️' };
-            const lbl = idx === 0 ? 'Şimdi' : String(h.time || '').slice(11, 16);
-            return `
-              <div class="hour-pill ${idx === 0 ? 'now' : ''}">
-                <span>${escapeHtml(lbl)}</span>
-                <span class="hi">${hm.icon}</span>
-                <span class="ht">${Math.round(Number(h.temp || 0))}°</span>
+        ${nextDays.map((day) => {
+          const ev = FL.evaluateDayForecast ? FL.evaluateDayForecast(day, s, state.climateShiftDays || 0) : null;
+          if (!ev) return '';
+          return `
+            <details class="day-forecast-item">
+              <summary>
+                <span>${escapeHtml(ev.dayShort)}</span>
+                <span style="font-size:18px; text-align:center;">${ev.icon}</span>
+                <span>${ev.tempMin}°–${ev.tempMax}°</span>
+                <span class="day-col-st ${escapeHtml(ev.bee.tone)}">🐝 ${escapeHtml(ev.bee.short)}</span>
+                <span class="day-col-st muted">🌸 ${escapeHtml(ev.floraStatus)}</span>
+                <span style="text-align:right; color:var(--text-muted);">▾</span>
+              </summary>
+              <div class="day-detail">
+                <strong>${escapeHtml(ev.desc)}</strong> · Yağış: ${ev.precipMm} mm · Rüzgar: ${ev.windMaxKmh} km/s — ${escapeHtml(ev.explanation)}
               </div>
-            `;
-          }).join('')}
-        </div>
-      ` : ''}
-      ${includeHourlyAndDays && nextDays.length > 0 ? `
-        <div class="card" style="margin-bottom:12px;">
-          <div class="card-header" style="margin-bottom:6px;">
-            <h3 class="card-title">📅 Sonraki Günler — Arı & Çiçek Tahmini</h3>
-            <button type="button" class="btn btn-sm" data-open-flora="1">🌸 Tüm Çiçek Takvimi</button>
-          </div>
-          ${nextDays.map((day) => {
-            const ev = FL.evaluateDayForecast ? FL.evaluateDayForecast(day, s, state.climateShiftDays || 0) : null;
-            if (!ev) return '';
-            return `
-              <details class="day-forecast-item">
-                <summary>
-                  <span>${escapeHtml(ev.dayShort)}</span>
-                  <span style="font-size:18px; text-align:center;">${ev.icon}</span>
-                  <span>${ev.tempMin}°–${ev.tempMax}°</span>
-                  <span class="day-col-st ${escapeHtml(ev.bee.tone)}">🐝 ${escapeHtml(ev.bee.short)}</span>
-                  <span class="day-col-st muted">🌸 ${escapeHtml(ev.floraStatus)}</span>
-                  <span style="text-align:right; color:var(--text-muted);">▾</span>
-                </summary>
-                <div class="day-detail">
-                  <strong>${escapeHtml(ev.desc)}</strong> · Yağış: ${ev.precipMm} mm · Rüzgar: ${ev.windMaxKmh} km/s — ${escapeHtml(ev.explanation)}
-                </div>
-              </details>
-            `;
-          }).join('')}
-        </div>
-      ` : ''}
-    `;
+            </details>
+          `;
+        }).join('')}
+      </div>` : '';
+    return { heroHtml, pairHtml, hourlyHtml, daysHtml };
   }
 
   function getActiveFloraListCopy() {
@@ -868,6 +996,10 @@
       ? FL.getTodayActionItems({ tempC, windKmh, precipMm, monthIdx: new Date().getMonth(), floraSummary: flora, locLabel: locTxt })
       : [];
     const fmtDm = FL.formatDayMonthTr || ((iso) => iso || '—');
+    const nextFl = flora.nextFlower;
+    const weekNoFlowMsg = nextFl
+      ? `Bu hafta aktif nektar akışı yok. En yakın çiçeklenme: ${nextFl.name} (${nextFl.dStart} gün sonra).`
+      : 'Bu hafta aktif nektar akışı görünmüyor (çiçeklenme dönemi dışı).';
     const diffBadgeCls = shiftDays > 0 ? '' : shiftDays < 0 ? 'early' : 'same';
     const diffBadgeTxt = shiftDays > 0 ? `${shiftDays} gün geç` : shiftDays < 0 ? `${Math.abs(shiftDays)} gün erken` : 'Geçen yılla aynı';
     const srcBadge = flora.isCustom
@@ -876,8 +1008,16 @@
           : '<span class="flora-src-badge manual">✏️ Özel Liste</span>')
       : '<span class="flora-src-badge manual">📋 Bölge Şablonu</span>';
 
+    const fParts = getFloraStatusParts();
     return `
-      ${renderFloraStatusStripHtml(true)}
+      <div class="flora-top-row">
+        <div class="flora-top-hero">${fParts.heroHtml}</div>
+        <div class="flora-top-hours">
+          <div class="flora-top-hours-title">🕒 Saatlik Hava Durumu</div>
+          ${fParts.hourlyHtml || '<div style="font-size:12.5px; color:var(--text-muted); padding:8px 2px;">Saatlik veri için "Hava Güncelle"ye tıklayın.</div>'}
+        </div>
+      </div>
+      ${fParts.daysHtml}
 
       <div class="card" style="margin-bottom:12px;">
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
@@ -925,15 +1065,19 @@
         <div class="card">
           <h3 class="card-title">📈 Bu Hafta Akım</h3>
           <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Günlük hava tahmini ve çiçeklenme durumuna göre nektar akışı</p>
-          <div class="wk-flow">
+          ${weekStrip.length === 0
+            ? '<div class="alert-box info" style="margin:10px 0 0;"><p>Hava tahmini henüz alınmadı. Üstteki "Hava Güncelle" düğmesine tıklayın.</p></div>'
+            : `<div class="wk-flow">
             ${weekStrip.map((w) => `
-              <div class="wk-pill ${w.isToday ? 'today' : ''}">
+              <div class="wk-pill ${w.isToday ? 'today' : ''}" title="${escapeHtml(w.hint || '')}">
                 <span>${escapeHtml(w.dayShort)}</span>
                 <span class="wki">${w.icon}</span>
                 <span>${escapeHtml(w.label)}</span>
+                ${w.temp != null ? `<span class="wk-temp">${w.temp}°</span>` : ''}
               </div>
             `).join('')}
           </div>
+          ${weekStrip.every((w) => w.noFlow) ? `<div class="alert-box info" style="margin:10px 0 0;"><p>${escapeHtml(weekNoFlowMsg)}</p></div>` : ''}`}
           <div style="margin-top:14px;">
             <strong style="font-size:13px;">🐝 Bugün Ne Yapayım?</strong>
             <ul class="clean-list" style="margin-top:6px;">
@@ -997,12 +1141,13 @@
         </div>
       </div>
 
-      ${renderFloraStatusStripHtml(false)}
+      ${(() => { const fp = getFloraStatusParts(); return `<div class="wx-dash-pair">${fp.pairHtml}</div>`; })()}
 
       <div class="grid-2" style="align-items:start; gap:10px;">
         <div style="display:flex; flex-direction:column; gap:10px;">
-          ${renderWeatherWidget()}
-          <details class="card" open>
+          ${getFloraStatusParts().heroHtml}
+          ${renderWeatherWidget({ dashboard: true })}
+          <details class="card">
             <summary class="card-header" style="cursor:pointer; list-style:none;">
               <h3 class="card-title">🔔 Bugün / Bu Ay Ne Yapmalıyım?</h3>
               <span class="badge badge-amber">${escapeHtml(K.MONTH_NAMES[currentMonth])} · Aç/Kapat</span>
@@ -1027,7 +1172,7 @@
             const weak = scores.filter((x) => x.score < 60);
             const avgScore = scores.length > 0 ? Math.round(scores.reduce((s, x) => s + x.score, 0) / scores.length) : 0;
             return `
-              <details class="card" open>
+              <details class="card">
                 <summary class="card-header" style="cursor:pointer; list-style:none;">
                   <h3 class="card-title">🏅 Koloni Sağlık & Kışlama Puanı</h3>
                   <div style="display:flex; gap:6px; align-items:center;">
@@ -1047,7 +1192,7 @@
         </div>
 
         <div style="display:flex; flex-direction:column; gap:10px;">
-          <details class="card" open>
+          <details class="card">
             <summary class="card-header" style="cursor:pointer; list-style:none;">
               <h3 class="card-title">✅ Arılık Yapılacaklar Listesi</h3>
               <span class="badge badge-amber">${pendingTasks.length} bekliyor</span>
@@ -1071,62 +1216,30 @@
             `}
           </details>
 
-          <details class="card" open>
-            <summary class="card-header" style="cursor:pointer; list-style:none;">
+          <div class="card">
+            <div class="card-header" style="margin-bottom:6px;">
               <h3 class="card-title">🪵 Kovanlarımın Hızlı Durumu (${hives.length} Kovan)</h3>
-              <button type="button" class="btn btn-sm" data-goto="hives">Çıtaları Düzenle →</button>
-            </summary>
-            <div style="display:flex; gap:4px; flex-wrap:wrap; margin:6px 0 6px; font-size:10.5px;">
-              <span class="badge" style="background:#eab308; color:#422006;">YAV=Yavrulu</span>
-              <span class="badge" style="background:linear-gradient(90deg,#facc15,#fb923c); color:#431407;">Y/P=Yavru/Pol</span>
-              <span class="badge" style="background:#d97706; color:#fff;">BAL=Ballı</span>
-              <span class="badge" style="background:#ea580c; color:#fff;">POL=Polenli</span>
-              <span class="badge" style="background:#9333ea; color:#fff;">B/P=Bal/Pol</span>
-              <span class="badge" style="background:#16a34a; color:#fff;">TEM=Temel</span>
-              <span class="badge badge-gray">BOŞ=Boş</span>
             </div>
-            <div class="hives-fixed-grid" style="margin-top:4px;">
-            ${hives.map((h) => {
-              const q = getQueenColor(h.queenYear);
-              const total = getHiveTotalFrames(h);
-              const daysSince = daysBetween(h.lastInspection);
-              const due = daysSince >= interval;
-              return `
-                <div class="hive-box-visual hive-quick-card" style="margin-bottom:0; padding:10px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
-                    <div>
-                      <strong>${escapeHtml(h.name)}</strong>
-                      <span class="badge badge-amber" style="margin-left:4px;">${h.stories} Kat</span>
-                      <span class="badge badge-green">${total} Çıta</span>
-                      ${(() => {
-                        const hs = computeHiveHealthScore(h);
-                        const cls = hs >= 75 ? 'badge-green' : hs >= 55 ? 'badge-amber' : 'badge-red';
-                        return `<span class="badge ${cls}" title="Koloni Sağlık & Kışlama Puanı">🏅 ${hs}</span>`;
-                      })()}
-                    </div>
-                    <div style="font-size:11px; color:var(--text-muted);">
-                      <span class="queen-dot" style="background:${q.hex};"></span>
-                      ${escapeHtml(h.queenYear)} (${q.name})
-                    </div>
+            <div class="hive-quick-list">
+              ${hives.map((h) => {
+                const total = getHiveTotalFrames(h);
+                const daysSince = daysBetween(h.lastInspection);
+                const due = daysSince >= interval;
+                const hs = computeHiveHealthScore(h);
+                const cls = hs >= 75 ? 'badge-green' : hs >= 55 ? 'badge-amber' : 'badge-red';
+                return `
+                  <div class="hive-quick-row">
+                    <strong class="hq-name">${escapeHtml(h.name)}</strong>
+                    <span class="badge badge-amber">${h.stories} Kat</span>
+                    <span class="badge badge-green">${total} Çıta</span>
+                    <span class="badge ${cls}" title="Koloni gücü">Güç %${hs}</span>
+                    <span class="hq-status ${due ? 'due' : ''}">${due ? '⚠️ Kontrol zamanı' : `${daysSince} gün önce`}</span>
+                    <button type="button" class="btn btn-sm" data-goto="hives">Çıtaları Düzenle →</button>
                   </div>
-                  <div class="hive-cabinet">
-                    ${getHiveStoriesList(h).slice().reverse().map((st) => `
-                      <div class="story-row">
-                        <div class="story-label"><span>${escapeHtml(st.label)}</span><span>${Number(h[st.countProp] || 0)}/${state.data.settings.hiveFrameCapacity}</span></div>
-                        ${renderFrameSlots(h[st.layoutProp], h.id, st.key, state.data.settings.hiveFrameCapacity, true)}
-                      </div>
-                    `).join('')}
-                    <div class="hive-cabinet-entrance" title="Uçuş Deliği (Arı Giriş/Çıkış Kapağı) — Durum: ${escapeHtml(h.entranceState || 'Tam Açık')}"></div>
-                  </div>
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:11px; color:var(--text-muted);">
-                    <span>${due ? '⚠️ Kontrol zamanı' : `${daysSince} gün önce`}</span>
-                    <button class="btn btn-sm" data-inspect-hive="${escapeHtml(h.id)}">Muayene</button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
+                `;
+              }).join('')}
             </div>
-          </details>
+          </div>
 
           ${(() => {
             const fins = state.data.finances || [];
@@ -1135,7 +1248,7 @@
             const net = totalInc - totalExp;
             const perHive = activeHives.length > 0 ? net / activeHives.length : 0;
             return `
-              <details class="card" open>
+              <details class="card">
                 <summary class="card-header" style="cursor:pointer; list-style:none;">
                   <h3 class="card-title">💰 Kovan Başına Kâr–Zarar & PDF Rapor</h3>
                   <button type="button" class="btn btn-sm btn-primary" id="btnPrintApiaryReport">🖨️ Yazdırılabilir PDF Raporu</button>
@@ -1187,15 +1300,15 @@
           </div>
         </div>
         <div>
-          <strong>Çıtaya Tıklayarak Tür Seçin:</strong>
-        <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; max-width:460px;">
-          <span class="badge" style="background:#eab308; color:#422006;">🟨 YAV = Yavrulu</span>
-          <span class="badge" style="background:linear-gradient(90deg,#facc15,#fb923c); color:#431407;">🟧 Y/P = Yavrulu & Polenli</span>
-          <span class="badge" style="background:#d97706; color:#fff;">🍯 BAL = Ballı</span>
-          <span class="badge" style="background:#ea580c; color:#fff;">🟠 POL = Polenli</span>
-          <span class="badge" style="background:#9333ea; color:#fff;">🟣 B/P = Ballı & Polenli</span>
-          <span class="badge" style="background:#16a34a; color:#fff;">🟩 TEM = Temel Petek</span>
-          <span class="badge badge-gray">⬜ BOŞ = Boş</span>
+          <strong style="font-size:12px;">Çıtaya Tıklayarak Tür Seçin:</strong>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px; font-size:11px; color:var(--text-muted); align-items:center;">
+          <span><span class="queen-dot" style="background:#eab308;"></span>YAV=Yavrulu</span>
+          <span><span class="queen-dot" style="background:linear-gradient(90deg,#facc15,#fb923c);"></span>Y/P=Yavru/Polen</span>
+          <span><span class="queen-dot" style="background:#d97706;"></span>BAL=Ballı</span>
+          <span><span class="queen-dot" style="background:#ea580c;"></span>POL=Polenli</span>
+          <span><span class="queen-dot" style="background:#9333ea;"></span>B/P=Bal/Polen</span>
+          <span><span class="queen-dot" style="background:#16a34a;"></span>TEM=Temel Petek</span>
+          <span><span class="queen-dot" style="background:#94a3b8;"></span>BOŞ=Boş</span>
         </div>
       </div>
 
@@ -1347,10 +1460,14 @@
 
   function renderCalendar() {
     const currentMonth = new Date().getMonth();
-    const region = K.REGIONS[state.data.settings.region] || K.REGIONS.marmara;
-    const alt = K.ALTITUDES[state.data.settings.altitude] || K.ALTITUDES.orta;
-    const plan = getMonthlyPlan(state.selectedMonth);
     const sLoc = state.data.settings || {};
+    const region = K.REGIONS[sLoc.region] || K.REGIONS.marmara;
+    const alt = K.ALTITUDES[sLoc.altitude] || K.ALTITUDES.orta;
+    const plan = getMonthlyPlan(state.selectedMonth);
+    const floraProf = FL && typeof FL.resolveFloraProfile === 'function' ? FL.resolveFloraProfile(sLoc) : null;
+    const floraSummaryTxt = floraProf && Array.isArray(floraProf.flowers) && floraProf.flowers.length > 0
+      ? floraProf.flowers.map((f) => `${f.icon || '🌸'} ${f.name} (${f.start.slice(0, 2)}. ay)`).join(', ')
+      : region.flora;
 
     return `
       <div style="max-width:780px; margin:0;">
@@ -1359,7 +1476,7 @@
           <div>
             <strong>Seçili Konum:</strong> ${escapeHtml(sLoc.city || 'İstanbul')} / ${escapeHtml(sLoc.district || 'Silivri')} (${escapeHtml(region.name)}) · <strong>Rakım:</strong> ${sLoc.realAltitudeMeters != null ? `${sLoc.realAltitudeMeters} m` : escapeHtml(alt.name)}
             <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
-              <strong>Bölge Florası:</strong> ${escapeHtml(region.flora)} — ${escapeHtml(region.summary)}
+              <strong>Bölge Florası (${escapeHtml((floraProf && floraProf.label) || region.name)}):</strong> ${escapeHtml(floraSummaryTxt)}
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1431,13 +1548,9 @@
         <p>Ana bal akımı başlamadan <strong>en az 15–20 gün önce</strong> ve kovanlara <strong>2. kat (ballık)</strong> konulmadan hemen önce şeker şurubu kesinlikle durdurulmalıdır. Kışın soğuklarda ise sıvı şurup verilmez; yalnızca acil durumda katı arı keki kullanılır.</p>
       </div>
 
-      <div class="grid-2" style="margin-bottom:14px;">
-        <div>
-          ${renderWeatherWidget()}
-        </div>
-        <div>
-          ${E && typeof E.render7DayPlannerCard === 'function' ? E.render7DayPlannerCard(state.weatherDaily) : ''}
-        </div>
+      <div class="feeding-weather-stack">
+        ${renderWeatherWidget({ hideForecastStrip: true })}
+        ${E && typeof E.render7DayPlannerCard === 'function' ? E.render7DayPlannerCard(state.weatherDaily, (state.data.settings && (state.data.settings.customLocationLabel || [state.data.settings.district, state.data.settings.city].filter(Boolean).join(', '))) || '') : ''}
       </div>
 
       <div class="grid-3">
@@ -1629,8 +1742,16 @@
 
       ${E && typeof E.renderSplitRecommenderAndLineage === 'function' ? E.renderSplitRecommenderAndLineage(state, { getHiveTotalFrames }) : ''}
 
-      ${renderQueenTimelineCalculator()}
+      ${renderSubTabBar('swarm', [
+        { id: 'queen', label: '👑 Ana Arı Yetiştirme & Takvim Hesaplayıcı' },
+        { id: 'split', label: '🌱 Yapay Bölme & Çoğaltma Planlayıcı' }
+      ], getSubTab('swarm', 'queen'))}
 
+      <div class="sub-tab-panel ${getSubTab('swarm', 'queen') === 'queen' ? 'active' : ''}" data-subtab-panel-group="swarm" data-subtab-panel="queen">
+        ${renderQueenTimelineCalculator()}
+      </div>
+
+      <div class="sub-tab-panel ${getSubTab('swarm', 'queen') === 'split' ? 'active' : ''}" data-subtab-panel-group="swarm" data-subtab-panel="split">
       <div class="card card-soft" style="margin-bottom:18px;">
         <div class="card-header">
           <h3 class="card-title">🌱 Yapay Bölme / Kovan Çoğaltma Planlayıcısı</h3>
@@ -1638,7 +1759,7 @@
         </div>
         ${activeHives.length === 0 ? '<p>Bölme yapmak için en az 1 aktif kovan bulunmalıdır.</p>' : `
           <form id="splitForm">
-            <div class="form-grid">
+            <div class="split-form-grid">
               <div class="field">
                 <label>Kaynak Kovan (Yavru & Ana Kaynağı)</label>
                 <select name="sourceHiveId" id="splitSourceSelect">
@@ -1677,6 +1798,7 @@
             <button type="submit" class="btn btn-primary">🪵 Bölmeyi Oluştur ve Soy Ağacına Kaydet</button>
           </form>
         `}
+      </div>
       </div>
 
       <div class="grid-2">
@@ -1770,7 +1892,7 @@
           </div>
         </details>
 
-        <details class="card" open>
+        <details class="card">
           <summary class="card-header" style="cursor:pointer; list-style:none;">
             <h3 class="card-title">❄️ Kışa Hazırlık Kontrol Listesi (Aç/Kapat)</h3>
             <span class="badge ${doneCount === K.WINTER_CHECKLIST.length ? 'badge-green' : 'badge-amber'}">${doneCount} / ${K.WINTER_CHECKLIST.length} Tamamlandı</span>
@@ -2871,8 +2993,8 @@
       <div style="text-align:center;">
         <div style="display:inline-block; background:#fff; padding:14px; border-radius:14px; border:2px solid var(--border);">
           ${qrSvg}
-          <div style="margin-top:8px; font-weight:800; color:#7c2d12; font-size:15px;">${escapeHtml(hive.name)}</div>
-          ${hive.title ? `<div style="font-size:12px; color:#9a3412;">${escapeHtml(hive.title)}</div>` : ''}
+          <div style="margin-top:8px; font-weight:800; color:var(--heading); font-size:15px;">${escapeHtml(hive.name)}</div>
+          ${hive.title ? `<div style="font-size:12px; color:var(--text-muted);">${escapeHtml(hive.title)}</div>` : ''}
         </div>
         <p style="font-size:12px; color:var(--text-muted); word-break:break-all; margin:10px 0;">Bağlantı / NFC URI: <code>${escapeHtml(url)}</code></p>
         <div class="alert-box info" style="text-align:left;">
@@ -2904,8 +3026,8 @@
           return `
             <div style="background:#fff; padding:10px; border-radius:10px; border:1px solid #d97706; text-align:center;">
               ${svg}
-              <div style="font-weight:800; color:#7c2d12; font-size:13px; margin-top:4px;">${escapeHtml(h.name)}</div>
-              ${h.title ? `<div style="font-size:10.5px; color:#9a3412;">${escapeHtml(h.title)}</div>` : ''}
+              <div style="font-weight:800; color:var(--heading); font-size:13px; margin-top:4px;">${escapeHtml(h.name)}</div>
+              ${h.title ? `<div style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(h.title)}</div>` : ''}
             </div>
           `;
         }).join('')}
@@ -3249,9 +3371,12 @@
   }
 
   async function syncWeatherFromInternet(forceAuto = false, extraPayload = {}) {
-    if (!window.apiaryBridge || !window.apiaryBridge.fetchWeather) return;
+    if (!window.apiaryBridge || !window.apiaryBridge.fetchWeather) {
+      if (forceAuto) showToast('Hava durumu servisi bu sürümde kullanılamıyor.');
+      return false;
+    }
     const s = state.data.settings;
-    if (s.weatherAutoSync === false && !forceAuto) return;
+    if (s.weatherAutoSync === false && !forceAuto) return false;
     try {
       const hasExtraLoc = Boolean(extraPayload.autoLocate || extraPayload.customQuery);
       const res = await window.apiaryBridge.fetchWeather({
@@ -3275,11 +3400,19 @@
         }
         const prevLocKey = `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase();
         if (extraPayload.autoLocate || extraPayload.customQuery) {
-          if (res.detectedCity) s.city = res.detectedCity;
+          if (res.detectedCity) {
+            s.city = res.detectedCity;
+            const inferredReg = inferRegionFromCity(res.detectedCity);
+            if (inferredReg) s.region = inferredReg;
+          }
           if (res.detectedDistrict) s.district = res.detectedDistrict;
           s.customLocationLabel = extraPayload.customQuery
             ? String(extraPayload.customQuery).trim()
             : (res.resolvedName || [res.detectedDistrict, res.detectedCity].filter(Boolean).join(', '));
+          state.selectedFloraZoneId = null;
+        } else if (s.city) {
+          const inferredReg = inferRegionFromCity(s.city);
+          if (inferredReg) s.region = inferredReg;
         }
         const newLocKey = `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase();
         await persistData();
@@ -3299,17 +3432,27 @@
           state.climateShiftDays = Number(res.climateShiftDays);
         }
         if (res.climateShiftSource) state.climateShiftSource = res.climateShiftSource;
+        state.weatherUpdatedAt = new Date().toISOString();
         render();
+        if (!(extraPayload.autoLocate || extraPayload.customQuery) && forceAuto) {
+          showToast('✅ Hava durumu güncellendi.');
+        }
         if (extraPayload.autoLocate || extraPayload.customQuery) {
           showToast(`Konum güncellendi: ${res.resolvedName || ''} (${s.realAltitudeMeters != null ? s.realAltitudeMeters + ' m rakım' : ''})`);
           if (newLocKey !== prevLocKey) {
             researchRegionalFlora(true).catch(() => {});
           }
         }
-      } else if (extraPayload.autoLocate || extraPayload.customQuery) {
-        showToast('Konum veya hava durumu alınamadı. İnternet bağlantısını kontrol edin.');
+        return true;
       }
-    } catch (_e) {}
+      if (forceAuto || extraPayload.autoLocate || extraPayload.customQuery) {
+        showToast((res && res.error) ? `Hava durumu alınamadı: ${res.error}` : 'Konum veya hava durumu alınamadı. İnternet bağlantısını kontrol edin.');
+      }
+      return false;
+    } catch (e) {
+      if (forceAuto) showToast('Hava durumu alınamadı: ' + ((e && e.message) || e));
+      return false;
+    }
   }
 
   function updateNewsTicker() {
@@ -3594,6 +3737,16 @@
   }
 
   function bindTabEvents() {
+    document.querySelectorAll('[data-subtab-group]').forEach((btn) => {
+      btn.onclick = () => {
+        const group = btn.getAttribute('data-subtab-group');
+        const tab = btn.getAttribute('data-subtab');
+        state.subTabs = state.subTabs || {};
+        state.subTabs[group] = tab;
+        document.querySelectorAll(`[data-subtab-group="${group}"]`).forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll(`[data-subtab-panel-group="${group}"]`).forEach((p) => p.classList.toggle('active', p.getAttribute('data-subtab-panel') === tab));
+      };
+    });
     document.querySelectorAll('[data-goto]').forEach((btn) => {
       btn.onclick = () => {
         state.activeTab = btn.getAttribute('data-goto');
@@ -3608,7 +3761,18 @@
     });
     const btnRefreshFloraWeather = document.getElementById('btnRefreshFloraWeather');
     if (btnRefreshFloraWeather) {
-      btnRefreshFloraWeather.onclick = () => syncWeatherFromInternet(true);
+      btnRefreshFloraWeather.onclick = async () => {
+        if (btnRefreshFloraWeather.disabled) return;
+        btnRefreshFloraWeather.disabled = true;
+        btnRefreshFloraWeather.textContent = '⏳ Güncelleniyor...';
+        showToast('İnternetten güncel hava durumu alınıyor...');
+        try {
+          await syncWeatherFromInternet(true);
+        } finally {
+          const again = document.getElementById('btnRefreshFloraWeather');
+          if (again) { again.disabled = false; again.textContent = '🔄 Hava Güncelle'; }
+        }
+      };
     }
     const btnResearchFloraAi = document.getElementById('btnResearchFloraAi');
     if (btnResearchFloraAi) {
@@ -3995,6 +4159,10 @@
       locReg.onchange = async () => {
         const reg = locReg.value;
         state.data.settings.region = reg;
+        state.data.settings.customLocationLabel = '';
+        delete state.data.settings.lat;
+        delete state.data.settings.lon;
+        state.selectedFloraZoneId = null;
         const cities = K.PROVINCES_BY_REGION[reg] || [];
         if (cities.length > 0 && !cities.includes(state.data.settings.city)) {
           state.data.settings.city = cities[0];
@@ -4010,6 +4178,12 @@
       locCity.onchange = async () => {
         const city = locCity.value;
         state.data.settings.city = city;
+        const inf = inferRegionFromCity(city);
+        if (inf) state.data.settings.region = inf;
+        state.data.settings.customLocationLabel = '';
+        delete state.data.settings.lat;
+        delete state.data.settings.lon;
+        state.selectedFloraZoneId = null;
         const dists = K.DISTRICTS_BY_CITY[city] || ['Merkez'];
         state.data.settings.district = dists[0];
         await persistData();
@@ -4029,6 +4203,10 @@
           val = custom.trim();
         }
         state.data.settings.district = val;
+        state.data.settings.customLocationLabel = '';
+        delete state.data.settings.lat;
+        delete state.data.settings.lon;
+        state.selectedFloraZoneId = null;
         await persistData();
         render();
         syncWeatherFromInternet(true);
@@ -4043,6 +4221,13 @@
       };
     }
 
+    const btnToggleLocPanel = document.getElementById('btnToggleLocPanel');
+    if (btnToggleLocPanel) {
+      btnToggleLocPanel.onclick = () => {
+        const panel = document.getElementById('locChangePanel');
+        if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+      };
+    }
     const btnAutoLoc = document.getElementById('btnAutoDetectLocation');
     if (btnAutoLoc) {
       btnAutoLoc.onclick = () => {
@@ -5816,12 +6001,14 @@
     if (btnSaveSettings) {
       btnSaveSettings.onclick = async () => {
         state.data.settings.apiaryName = document.getElementById('setApiaryName').value.trim() || 'Benim Arılığım';
-        state.data.settings.region = document.getElementById('setRegion').value;
+        const regEl = document.getElementById('setRegion');
         const cityEl = document.getElementById('setCity');
         const distEl = document.getElementById('setDistrict');
+        const altEl = document.getElementById('setAltitude');
         const autoWeatherEl = document.getElementById('setWeatherAutoSync');
         const prevCity = state.data.settings.city;
         const prevDist = state.data.settings.district;
+        if (regEl) state.data.settings.region = regEl.value;
         if (cityEl) state.data.settings.city = cityEl.value;
         if (distEl) state.data.settings.district = distEl.value.trim() || 'Merkez';
         if (state.data.settings.city !== prevCity || state.data.settings.district !== prevDist) {
@@ -5829,7 +6016,7 @@
           delete state.data.settings.lon;
         }
         if (autoWeatherEl) state.data.settings.weatherAutoSync = autoWeatherEl.value === 'true';
-        state.data.settings.altitude = document.getElementById('setAltitude').value;
+        if (altEl) state.data.settings.altitude = altEl.value;
         const newCap = Math.min(12, Math.max(8, Number(document.getElementById('setCapacity').value || 10)));
         state.data.settings.hiveFrameCapacity = newCap;
         resizeAllHiveLayouts(newCap);
@@ -5838,7 +6025,7 @@
         if (geminiEl) state.data.settings.geminiApiKey = geminiEl.value.trim();
         await persistData();
         render();
-        showToast('Ayarlar ve konum kaydedildi.');
+        showToast('Ayarlar kaydedildi.');
         if (state.data.settings.weatherAutoSync !== false) syncWeatherFromInternet(true);
       };
     }
@@ -5973,6 +6160,7 @@
       else if (state.activeTab === 'settings') main.innerHTML = E ? E.renderSettingsTab(state, extraHelpers) : '';
 
       bindTabEvents();
+      applyDetailsState(main);
       updateNewsTicker();
     } catch (renderErr) {
       console.error('Render error in tab', state.activeTab, renderErr);
@@ -6109,7 +6297,8 @@
     document.getElementById('modalBackdrop').onclick = (e) => {
       if (e.target.id === 'modalBackdrop') closeModal();
     };
-    document.getElementById('btnThemePicker').onclick = openThemeModal;
+    const btnThemePickerEl = document.getElementById('btnThemePicker');
+    if (btnThemePickerEl) btnThemePickerEl.onclick = openThemeModal;
     const brandLogoBtn = document.getElementById('brandLogoBtn');
     if (brandLogoBtn) brandLogoBtn.onclick = openThemeModal;
 

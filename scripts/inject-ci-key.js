@@ -11,19 +11,19 @@ if (!k) {
 const targets = [
   [
     'src/aiVision.js',
-    "const EMBEDDED_GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';",
+    /const EMBEDDED_GEMINI_API_KEY = [^;]+;/,
     `const EMBEDDED_GEMINI_API_KEY = ${JSON.stringify(k)};`
   ],
   [
     'src/mobile/mobile.js',
-    "const EMBEDDED_MOBILE_GEMINI_KEY = '';",
+    /const EMBEDDED_MOBILE_GEMINI_KEY = [^;]+;/,
     `const EMBEDDED_MOBILE_GEMINI_KEY = ${JSON.stringify(k)};`
   ]
 ];
 
 for (const [file, pat, rep] of targets) {
   const raw = fs.readFileSync(file, 'utf8');
-  if (!raw.includes(pat)) {
+  if (!pat.test(raw)) {
     throw new Error(`Pattern not found in ${file}`);
   }
   fs.writeFileSync(file, raw.replace(pat, rep), 'utf8');

@@ -126,20 +126,17 @@
       }
     });
 
-    // 2C. Silivri Bölgesi Gerçek Flora & Arıcılık Kritik Tarihleri
+    // 2C. Seçili Konuma Göre Dinamik Flora & Arıcılık Kritik Tarihleri
     const yr = new Date().getFullYear();
-    const seasonalMilestones = [
-      { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı', text: 'Silivri kış çıkışında ılıman günlerde yavru gelişimini desteklemek için polenli kek verilebilir.' },
-      { md: '03-01', title: '🌸 Silivri Erken İlkbahar Florası (Erik, Badem, Hardal, Karahindiba) & 1:1 Teşvik', text: 'Polen akışı başlar; hava 12–14°C üzerine çıktığında akşamüstü 1:1 teşvik beslemesine başlanabilir.' },
-      { md: '04-12', title: '⛔ Silivri Kanola (Kolza) Açılışı — Şurubu Kes!', text: 'Nisan ortası–Mayıs ortası kanola nektarı başlar. Şeker şurubu kesinlikle kesilmeli, kat atımı ve kanola balı kristalize olmadan sağım planlanmalıdır.' },
-      { md: '05-05', title: '⛔ Silivri Yalancı Akasya & Oğul Zirvesi — Şurup Yasak', text: 'Mayıs boyunca akasya ve kır çiçekleri açar; şurup verilmez, 7–10 günde bir oğul memesi kontrolü yapılır.' },
-      { md: '06-01', title: '⛔ Silivri Kuzeyi Ihlamur & Kestane Akımı — Besleme Kesik', text: 'Haziran boyunca kuzey orman hattında ıhlamur ve kestane nektarı akar; kesinlikle şurup veya kek verilmez.' },
-      { md: '06-25', title: '⛔ Silivri Ayçiçeği Ana Bal Akımı — Besleme Yasak', text: 'Haziran sonu–Temmuz sonu Silivri ayçiçeği ana bal akımıdır; şurup/kek verilmez, zirai ilaçlamalara dikkat edilir.' },
-      { md: '08-15', title: '🍯 Ayçiçeği Hasat Sonrası Kış Arısı Teşviki & Varroa', text: 'Sağım bittiyse kış arısı yetiştirmek için hafif 1:1 teşvik ve Varroa mücadelesi planlanır.' },
-      { md: '09-01', title: '🌸 Silivri Püren / Funda Dönemi & 2:1 Kışlık Stok', text: 'Eylül–Kasım Silivri püren merasında besleme yapılmaz; püren olmayan arılıklarda koyu (2:1) kışlık stok şurubu başlar.' },
-      { md: '10-25', title: '⛔ Sıvı Şurup Beslemesini Kes!', text: 'Hava soğumadan sıvı şurup kesilir; rutubet önlenir, gerekirse katı kış kekine geçilir.' },
-      { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Stok & Uçuş Deliği Kontrolü', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
-    ];
+    const FL = (typeof window !== 'undefined' && window.ARICILIK_FLORA) || null;
+    const seasonalMilestones = FL && typeof FL.buildDynamicSeasonalMilestones === 'function'
+      ? FL.buildDynamicSeasonalMilestones(data.settings)
+      : [
+          { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı', text: 'Ilıman günlerde yavru gelişimini desteklemek için polenli kek verilebilir.' },
+          { md: '03-01', title: '🌸 Erken İlkbahar Florası & 1:1 Teşvik', text: 'Hava 12–14°C üzerine çıktığında akşamüstü 1:1 teşvik beslemesine başlanabilir.' },
+          { md: '10-25', title: '⛔ Sıvı Şurup Beslemesini Kes!', text: 'Hava soğumadan sıvı şurup kesilir; rutubet önlenir.' },
+          { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Kontrol', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
+        ];
     seasonalMilestones.forEach((ms) => {
       const targetIso = `${yr}-${ms.md}`;
       const diff = daysFromToday(targetIso);
@@ -153,18 +150,19 @@
       }
     });
 
-    // 2D. Hava Durumu Entegreli 1–2 Gün Önceden Mevsimsel Uyarılar
-    if (Array.isArray(weatherDaily) && weatherDaily.length > 1) {
-      for (let i = 1; i <= Math.min(2, weatherDaily.length - 1); i++) {
+    // 2D. Hava Durumu Entegreli: 3 Gün Sonrasına Kadar Riskli Durumlar + 1 Hafta İçinde Önemli Doğa Olayı
+    if (Array.isArray(weatherDaily) && weatherDaily.length > 0) {
+      const snowCodes = new Set([71, 73, 75, 77, 85, 86]);
+      const stormCodes = new Set([95, 96, 99]);
+      for (let i = 0; i <= Math.min(3, weatherDaily.length - 1); i++) {
         const wd = weatherDaily[i];
-        if (!wd) continue;
-        const dayLabel = i === 1 ? 'Yarın' : '2 Gün Sonra';
-        const dStr = wd.date ? formatTr(wd.date) : dayLabel;
+        if (!wd || (wd.date && wd.date < today)) continue;
+        const dStr = wd.date ? formatTr(wd.date) : (i === 0 ? 'Bugün' : `${i} Gün Sonra`);
         if (Number(wd.tempMin) <= 3) {
           reminders.push({
             type: 'danger',
             category: 'Hava Durumu Uyarısı',
-            title: `❄️ ${dayLabel} Soğuk / Don Riski (${dStr}: ${wd.tempMin}°C)`,
+            title: `❄️ Soğuk / Don Riski (${dStr}: ${wd.tempMin}°C)`,
             text: 'Kovanları açmayın, uçuş deliklerini daraltın, zayıf kovanları sıkıştırın ve sıvı şurup vermeyin!'
           });
         }
@@ -172,7 +170,7 @@
           reminders.push({
             type: 'amber',
             category: 'Hava Durumu Uyarısı',
-            title: `🌧️ ${dayLabel} Yağış / Kuvvetli Rüzgar (${dStr}: ${wd.precipMm || 0} mm · ${wd.windMaxKmh || 0} km/s)`,
+            title: `🌧️ Yağış / Kuvvetli Rüzgar Riski (${dStr}: ${wd.precipMm || 0} mm · ${wd.windMaxKmh || 0} km/s)`,
             text: 'Kovan kapaklarına ağırlık/taş koyun, rüzgar ve yağış öncesi açık bakım işlerini tamamlayın.'
           });
         }
@@ -180,8 +178,30 @@
           reminders.push({
             type: 'amber',
             category: 'Hava Durumu Uyarısı',
-            title: `☀️ ${dayLabel} Aşırı Sıcak Uyarısı (${dStr}: ${wd.tempMax}°C)`,
+            title: `☀️ Aşırı Sıcak Riski (${dStr}: ${wd.tempMax}°C)`,
             text: 'Arılıkta gölgede temiz su bulundurun, kovan üst havalandırmasını ve uçuş deliğini tamamen açın.'
+          });
+        }
+      }
+
+      // 1 hafta (7 gün) içinde önemli / olağan dışı doğa olayı tahmini
+      for (let i = 0; i <= Math.min(6, weatherDaily.length - 1); i++) {
+        const wd = weatherDaily[i];
+        if (!wd || (wd.date && wd.date < today)) continue;
+        const dStr = wd.date ? formatTr(wd.date) : `${i} Gün Sonra`;
+        const wCode = Number(wd.weatherCode || 0);
+        const events = [];
+        if (Number(wd.windMaxKmh || 0) >= 50) events.push(`Şiddetli Fırtına (${wd.windMaxKmh} km/s)`);
+        if (Number(wd.precipMm || 0) >= 20) events.push(`Kuvvetli Sağanak / Sel Riski (${wd.precipMm} mm)`);
+        if (snowCodes.has(wCode) || Number(wd.tempMin) <= -2) events.push(`Kar / Sert Don (${wd.tempMin}°C)`);
+        if (stormCodes.has(wCode)) events.push('Gök Gürültülü Fırtına / Dolu Riski');
+        if (Number(wd.tempMax || 0) >= 38) events.push(`Sıcak Hava Dalgası (${wd.tempMax}°C)`);
+        if (events.length > 0) {
+          reminders.push({
+            type: 'danger',
+            category: 'Önemli Doğa Olayı (7 Gün)',
+            title: `🌪️ 1 Hafta İçinde Önemli Doğa Olayı (${dStr}): ${events.join(' · ')}`,
+            text: 'Önden tedbir alın: kovan kapaklarını sabitleyin, uçuş deliklerini koruyun, su baskınına karşı kovan ayaklarını kontrol edin.'
           });
         }
       }
@@ -699,7 +719,24 @@
                   honeys: 'Bitlis-Pervari-Hakkari Karakovan Balı, Geven Balı'
                 }
               ];
-              const selZone = ZONES.find((z) => z.id === state.selectedFloraZoneId) || ZONES[0];
+              const resolveZoneIdForSettings = (st) => {
+                const txt = `${(st && st.city) || ''} ${(st && st.district) || ''} ${(st && st.customLocationLabel) || ''}`.toLocaleLowerCase('tr-TR');
+                const reg = (st && st.region) || '';
+                if (/rize|artvin|trabzon|gümüşhane|bayburt/.test(txt)) return 'dogu-karadeniz';
+                if (/ordu|giresun|kastamonu|sinop|samsun|bartın|zonguldak|karabük/.test(txt)) return 'orta-karadeniz';
+                if (/bursa|yalova|sakarya|kocaeli|balıkesir|bilecik|düzce|bolu/.test(txt)) return 'marmara-kestane';
+                if (/muğla|aydın|izmir|manisa|denizli/.test(txt) || reg === 'ege') return 'ege-cam';
+                if (/isparta|burdur/.test(txt)) return 'isparta-lavanta';
+                if (/adana|mersin|antalya|hatay|osmaniye/.test(txt) || reg === 'akdeniz') return 'akdeniz-narenciye';
+                if (/erzurum|kars|ardahan|ağrı|ığdır/.test(txt)) return 'dogu-yayla';
+                if (/van|bitlis|hakkari|muş|şırnak|siirt|batman|mardin|diyarbakır|şanlıurfa|gaziantep/.test(txt) || reg === 'guneydogu') return 'guneydogu-van';
+                if (reg === 'ic_anadolu' || /ankara|konya|sivas|kayseri|erzincan|malatya|elazığ|eskişehir|afyon|nevşehir/.test(txt)) return 'ic-anadolu';
+                if (reg === 'karadeniz') return 'orta-karadeniz';
+                if (reg === 'dogu_anadolu') return 'dogu-yayla';
+                return 'silivri-trakya';
+              };
+              const autoZoneId = resolveZoneIdForSettings(state.data && state.data.settings);
+              const selZone = ZONES.find((z) => z.id === state.selectedFloraZoneId) || ZONES.find((z) => z.id === autoZoneId) || ZONES[0];
               state._lastFloraZones = ZONES;
               state._selFloraZone = selZone;
               return ZONES.map((z) => {
@@ -961,6 +998,7 @@
   }
 
   function renderSettingsTab(state, helpers) {
+    const activeSet = (state.subTabs && state.subTabs.settings) || 'general';
     const s = state.data.settings;
     const K = window.BEEKEEPING_KNOWLEDGE;
     const M = window.APIARY_MUSIC;
@@ -981,54 +1019,49 @@
     ];
 
     return `
-      <div class="card card-soft" style="margin-bottom:16px;">
+      <div class="sub-tabs" role="tablist">
+        ${[
+          { id: 'general', label: '⚙️ Genel & Arılık' },
+          { id: 'theme', label: '🎨 Tema & Arka Plan' },
+          { id: 'font', label: '🔤 Yazı & Logo' },
+          { id: 'sound', label: '🎵 Ses & Müzik' }
+        ].map((tb) => `<button type="button" role="tab" class="sub-tab ${tb.id === activeSet ? 'active' : ''}" data-subtab-group="settings" data-subtab="${tb.id}">${tb.label}</button>`).join('')}
+      </div>
+
+      <div class="sub-tab-panel ${activeSet === 'general' ? 'active' : ''}" data-subtab-panel-group="settings" data-subtab-panel="general">
+      <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">📱 Telefon Uygulaması (iPhone PWA) & Çevrimdışı/Çevrimiçi Senkronizasyon</h3>
-            <span style="font-size:12.5px; color:var(--text-muted);">iPhone Safari ile QR kodu okutup "Ana Ekrana Ekle" diyerek sahada internetsiz kullanabilirsiniz</span>
-          </div>
-          <span class="badge ${mob.ok ? 'badge-green' : 'badge-amber'}">${mob.ok ? '🟢 Yerel Sunucu Aktif' : '⚪ Sunucu Kapalı'}</span>
+          <h3 class="card-title">📍 Arılık Bilgileri, Bölge & Veri Yedekleme</h3>
+          <span class="badge badge-gray">Sürüm ${esc(state.appInfo.version)}</span>
         </div>
-        <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
-          <div style="background:#fff; padding:10px; border-radius:12px; border:1px solid var(--border);">
-            ${pairQrSvg}
-          </div>
-          <div style="flex:1; min-width:260px;">
-            <p style="margin:0 0 8px;"><strong>iPhone / Mobil Bağlantı Adresi:</strong> <code>${esc(pairUrl)}</code> ${qrToken ? `<span class="badge badge-gray" style="margin-left:6px;">QR Anahtarı: ${esc(qrToken)}</span>` : ''}</p>
-            <ol class="clean-list" style="font-size:12.5px; margin-bottom:10px;">
-              <li>iPhone'unuzun bilgisayar ile aynı Wi-Fi ağında olduğundan emin olun.</li>
-              <li>iPhone Kamerası ile soldaki QR kodu okutun ve <strong>Safari</strong>'de açın.</li>
-              <li>Safari'de <strong>Paylaş → Ana Ekrana Ekle</strong> seçin. Artık çevrimdışı da çalışır!</li>
-            </ol>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-primary" id="btnShowBatchQrSheet">🏷️ Tüm Kovanların QR Etiketlerini Yazdır</button>
-              <button type="button" class="btn btn-sm" id="btnRefreshQrCodes" title="Bu bilgisayara özel QR kodlarını yenile">🔄 QR Yenile</button>
-            </div>
-          </div>
-        </div>
-        <div class="form-grid" style="margin-top:12px;">
+        <div class="form-grid">
+          <div class="field"><label>Arılık Adı</label><input type="text" id="setApiaryName" value="${esc(s.apiaryName)}" /></div>
+          <div class="field"><label>Çıta Kapasitesi</label><input type="number" id="setCapacity" min="8" max="12" value="${Number(s.hiveFrameCapacity || 10)}" /></div>
+          <div class="field"><label>Muayene Hatırlatma (Gün)</label><input type="number" id="setIntervalDays" min="3" max="45" value="${Number(s.inspectionIntervalDays || 10)}" /></div>
           <div class="field">
-            <label>Bulut Senkronizasyon URL (JSONBin / Supabase / Özel Uç Nokta)</label>
-            <input type="url" id="setCloudSyncUrl" value="${esc(s.cloudSyncUrl || '')}" placeholder="https://..." />
-          </div>
-          <div class="field">
-            <label>Bulut API Anahtarı / Bearer Token (İsteğe Bağlı)</label>
-            <input type="password" id="setCloudSyncApiKey" value="${esc(s.cloudSyncApiKey || '')}" placeholder="X-Master-Key veya API Key..." />
-          </div>
-          <div class="field">
-            <label>Otomatik Bulut Eşitleme</label>
-            <select id="setCloudAutoSync">
-              <option value="false" ${!s.cloudAutoSync ? 'selected' : ''}>Manuel (Butonla Eşitle)</option>
-              <option value="true" ${s.cloudAutoSync ? 'selected' : ''}>Açık (Açılışta & Değişiklikte Otomatik)</option>
+            <label>Kapanışta Otomatik Yedekleme</label>
+            <select id="setAutoBackupEnabled">
+              <option value="true" ${s.autoBackupEnabled !== false ? 'selected' : ''}>Açık (Son 10 yedeği saklar)</option>
+              <option value="false" ${s.autoBackupEnabled === false ? 'selected' : ''}>Kapalı</option>
             </select>
           </div>
-          <div class="field" style="justify-content:flex-end;">
-            <div style="display:flex; gap:8px;">
-              <button type="button" class="btn btn-sm" id="btnCloudPush">☁️ Buluta Gönder</button>
-              <button type="button" class="btn btn-sm" id="btnCloudPull">⬇️ Buluttan Al</button>
+          <div class="field" style="grid-column:1 / -1;">
+            <label>🤖 Ücretsiz Yapay Zeka Foto Analiz Anahtarı (Gemini API Key)</label>
+            <input type="password" id="setGeminiApiKey" value="${esc(s.geminiApiKey || '')}" placeholder="Yerleşik anahtar aktif (Değiştirmek isterseniz yeni AIza... / AQ... kodunu yazın)" />
+            <div style="font-size:11.5px; opacity:0.9; margin-top:4px; color:#15803d; font-weight:600;">
+              ${s.geminiApiKey ? '✅ Özel API anahtarınız aktif.' : '✅ Yerleşik Gemini Yapay Zeka anahtarı aktif! Ekstra kod girmeden hem masaüstü hem telefon uygulamasında çalışır.'}
             </div>
           </div>
         </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+          <button class="btn btn-primary" id="btnSaveSettings">💾 Tüm Ayarları Kaydet</button>
+          <button class="btn btn-green" id="btnExportBackup">💾 Yedek İndir (.json)</button>
+          <button class="btn" id="btnImportBackup">📂 Yedekten Geri Yükle</button>
+          <button class="btn" id="btnRunAutoBackupNow">🛡️ Şimdi Otomatik Yedek Al</button>
+          <button class="btn" id="btnOpenBackupFolder">📁 Yedek Klasörünü Aç</button>
+          <button class="btn btn-danger" id="btnResetDefaults">🔄 Varsayılanlara Sıfırla</button>
+        </div>
+        ${state.appInfo.dataPath ? `<p style="font-size:12px; color:var(--text-muted); margin-top:12px;">Veri dosyası: <code>${esc(state.appInfo.dataPath)}</code></p>` : ''}
       </div>
 
       <div class="card" style="margin-bottom:16px;">
@@ -1083,173 +1116,54 @@
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:16px;">
+      <div class="card card-soft" style="margin-bottom:16px;">
         <div class="card-header">
-          <h3 class="card-title">🔤 Yazı Tipi (Font), Boyut & Renk Ayarları</h3>
+          <div>
+            <h3 class="card-title">📱 Telefon Uygulaması (iPhone PWA) & Çevrimdışı/Çevrimiçi Senkronizasyon</h3>
+            <span style="font-size:12.5px; color:var(--text-muted);">iPhone Safari ile QR kodu okutup "Ana Ekrana Ekle" diyerek sahada internetsiz kullanabilirsiniz</span>
+          </div>
+          <span class="badge ${mob.ok ? 'badge-green' : 'badge-amber'}">${mob.ok ? '🟢 Yerel Sunucu Aktif' : '⚪ Sunucu Kapalı'}</span>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label>Yazı Karakteri (Font Ailesi)</label>
-            <select id="setFontFamily">
-              ${fonts.map((f) => `<option value='${esc(f.id)}' ${(s.fontFamily || fonts[0].id) === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
-            </select>
+        <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+          <div style="background:#fff; padding:10px; border-radius:12px; border:1px solid var(--border);">
+            ${pairQrSvg}
           </div>
-          <div class="field">
-            <label>Yazı Boyutu: <strong id="setFontSizeVal">${Number(s.fontSize || 14)} px</strong></label>
-            <input type="range" id="setFontSizeRange" min="12" max="20" step="1" value="${Number(s.fontSize || 14)}" />
-          </div>
-          <div class="field">
-            <label>Genel Yazı Rengi (Özel Seçim veya Tema Varsayılanı)</label>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input type="color" id="setFontColorPicker" value="${esc(s.fontColor || '#2a1808')}" style="width:52px; height:36px; padding:2px;" />
-              <button type="button" class="btn btn-sm" id="btnResetFontColor">Tema Varsayılanı</button>
-            </div>
-          </div>
-          <div class="field">
-            <label>Uyarı & Dikkat Yazı Rengi</label>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input type="color" id="setAlertColorPicker" value="${esc(s.alertColor || '#2a1808')}" style="width:52px; height:36px; padding:2px;" />
-              <button type="button" class="btn btn-sm" id="btnResetAlertColor">Varsayılana Dön</button>
+          <div style="flex:1; min-width:260px;">
+            <p style="margin:0 0 8px;"><strong>iPhone / Mobil Bağlantı Adresi:</strong> <code>${esc(pairUrl)}</code> ${qrToken ? `<span class="badge badge-gray" style="margin-left:6px;">QR Anahtarı: ${esc(qrToken)}</span>` : ''}</p>
+            <ol class="clean-list" style="font-size:12.5px; margin-bottom:10px;">
+              <li>iPhone'unuzun bilgisayar ile aynı Wi-Fi ağında olduğundan emin olun.</li>
+              <li>iPhone Kamerası ile soldaki QR kodu okutun ve <strong>Safari</strong>'de açın.</li>
+              <li>Safari'de <strong>Paylaş → Ana Ekrana Ekle</strong> seçin. Artık çevrimdışı da çalışır!</li>
+            </ol>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-primary" id="btnShowBatchQrSheet">🏷️ Tüm Kovanların QR Etiketlerini Yazdır</button>
+              <button type="button" class="btn btn-sm" id="btnRefreshQrCodes" title="Bu bilgisayara özel QR kodlarını yenile">🔄 QR Yenile</button>
             </div>
           </div>
         </div>
-      </div>
-
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card-header">
-          <h3 class="card-title">🌤️ Hava Durumu Otomatik / Manuel Kontrol Ayarları</h3>
-        </div>
-        <div class="form-grid">
+        <div class="form-grid" style="margin-top:12px;">
           <div class="field">
-            <label>Veri Kaynağı</label>
-            <select id="setWeatherManualOverride">
-              <option value="false" ${!s.weatherManualOverride ? 'selected' : ''}>🌐 İnternetten Otomatik (30 dk aralıklarla)</option>
-              <option value="true" ${s.weatherManualOverride ? 'selected' : ''}>✏️ Manuel Hava Durumu Gir</option>
+            <label>Bulut Senkronizasyon URL (JSONBin / Supabase / Özel Uç Nokta)</label>
+            <input type="url" id="setCloudSyncUrl" value="${esc(s.cloudSyncUrl || '')}" placeholder="https://..." />
+          </div>
+          <div class="field">
+            <label>Bulut API Anahtarı / Bearer Token (İsteğe Bağlı)</label>
+            <input type="password" id="setCloudSyncApiKey" value="${esc(s.cloudSyncApiKey || '')}" placeholder="X-Master-Key veya API Key..." />
+          </div>
+          <div class="field">
+            <label>Otomatik Bulut Eşitleme</label>
+            <select id="setCloudAutoSync">
+              <option value="false" ${!s.cloudAutoSync ? 'selected' : ''}>Manuel (Butonla Eşitle)</option>
+              <option value="true" ${s.cloudAutoSync ? 'selected' : ''}>Açık (Açılışta & Değişiklikte Otomatik)</option>
             </select>
           </div>
-          <div class="field">
-            <label>Manuel Gündüz Sıcaklığı (°C)</label>
-            <input type="number" id="setManualTemp" min="-20" max="50" value="${Number(s.weatherManualTemp != null ? s.weatherManualTemp : state.weatherTemp)}" />
-          </div>
-          <div class="field">
-            <label>Manuel Rüzgar</label>
-            <select id="setManualWind">
-              <option value="sakin" ${(s.weatherManualWind || state.weatherWind) === 'sakin' ? 'selected' : ''}>Sakin / Hafif</option>
-              <option value="orta" ${(s.weatherManualWind || state.weatherWind) === 'orta' ? 'selected' : ''}>Orta</option>
-              <option value="siddetli" ${(s.weatherManualWind || state.weatherManualWind) === 'siddetli' ? 'selected' : ''}>Şiddetli</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Manuel Yağış</label>
-            <select id="setManualRain">
-              <option value="yok" ${(s.weatherManualRain || state.weatherRain) === 'yok' ? 'selected' : ''}>Yok</option>
-              <option value="var" ${(s.weatherManualRain || state.weatherRain) === 'var' ? 'selected' : ''}>Yağmurlu</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card-header">
-          <h3 class="card-title">🎨 Temalar, Sade/Düz Seçenekler, Doğa Sahneleri, Saydamlık & Logo</h3>
-        </div>
-        ${window.APIARY_FEATURES.renderAppearanceControlsHtml(s, helpers.THEMES, helpers.ACCENT_OPTIONS, 'set')}
-      </div>
-
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card-header">
-          <h3 class="card-title">🎵 Doğa İle Uyumlu Gerçekçi Müzik Seçenekleri</h3>
-        </div>
-        <div class="form-grid" style="margin-bottom:0;">
-          <div class="field">
-            <label>Müzik Kontrolleri</label>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" id="btnSetMusicPrev" title="Önceki">⏮️ Önceki</button>
-              <button type="button" class="btn btn-sm ${s.musicEnabled ? 'btn-green' : 'btn-primary'}" id="btnSetMusicToggle">
-                ${s.musicEnabled ? '🔊 Çalıyor' : '▶️ Başlat'}
-              </button>
-              <button type="button" class="btn btn-sm" id="btnSetMusicStop" title="Durdur">⏹️ Durdur</button>
-              <button type="button" class="btn btn-sm" id="btnSetMusicNext" title="Sonraki">⏭️ Sonraki</button>
-            </div>
-          </div>
-          <div class="field">
-            <label>Müzik Seçimi (${(M.getAllTracks ? M.getAllTracks() : M.TRACKS).length} Parça)</label>
-            <select id="setMusicTrackSelect">
-              ${(M.getAllTracks ? M.getAllTracks() : M.TRACKS).map((tr) => `<option value="${esc(tr.id)}" ${(s.musicTrack || 'classical-canon') === tr.id ? 'selected' : ''}>${esc(tr.name)}${tr.desc ? ' — ' + esc(tr.desc) : ''}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label>Ses Seviyesi: <strong id="setMusicVolVal">%${Math.round((s.musicVolume != null ? Number(s.musicVolume) : 0.35) * 100)}</strong></label>
-            <input type="range" id="setMusicVolRange" min="0" max="100" value="${Math.round((s.musicVolume != null ? Number(s.musicVolume) : 0.35) * 100)}" />
-          </div>
-          <div class="field">
-            <label>Kendi MP3 / Müzik Dosyalarım (${(s.customMusicFiles || []).length} özel dosya)</label>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-primary" id="btnPickCustomMusic">📂 Bilgisayardan MP3 Seç</button>
-              ${(s.customMusicFiles || []).length > 0 ? '<button type="button" class="btn btn-sm btn-danger" id="btnClearCustomMusic">Listeyi Temizle</button>' : ''}
+          <div class="field" style="justify-content:flex-end;">
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-sm" id="btnCloudPush">☁️ Buluta Gönder</button>
+              <button type="button" class="btn btn-sm" id="btnCloudPull">⬇️ Buluttan Al</button>
             </div>
           </div>
         </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">📍 Arılık Bilgileri, Bölge & Veri Yedekleme</h3>
-          <span class="badge badge-gray">Sürüm ${esc(state.appInfo.version)}</span>
-        </div>
-        <div class="form-grid">
-          <div class="field"><label>Arılık Adı</label><input type="text" id="setApiaryName" value="${esc(s.apiaryName)}" /></div>
-          <div class="field">
-            <label>Bölge</label>
-            <select id="setRegion">
-              ${Object.values(K.REGIONS).map((r) => `<option value="${esc(r.id)}" ${s.region === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label>Şehir (İl)</label>
-            <select id="setCity">
-              ${(K.PROVINCES_BY_REGION[s.region || 'marmara'] || K.PROVINCES_BY_REGION.marmara).map((c) => `<option value="${esc(c)}" ${(s.city || 'İstanbul') === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label>İlçe</label>
-            <input type="text" id="setDistrict" list="districtDatalist" value="${esc(s.district || 'Silivri')}" />
-            <datalist id="districtDatalist">
-              ${(K.DISTRICTS_BY_CITY[s.city || 'İstanbul'] || ['Merkez']).map((d) => `<option value="${esc(d)}"></option>`).join('')}
-            </datalist>
-          </div>
-          <div class="field">
-            <label>Rakım</label>
-            <select id="setAltitude">
-              ${Object.values(K.ALTITUDES).map((a) => `<option value="${esc(a.id)}" ${s.altitude === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field"><label>Çıta Kapasitesi</label><input type="number" id="setCapacity" min="8" max="12" value="${Number(s.hiveFrameCapacity || 10)}" /></div>
-          <div class="field"><label>Muayene Hatırlatma (Gün)</label><input type="number" id="setIntervalDays" min="3" max="45" value="${Number(s.inspectionIntervalDays || 10)}" /></div>
-          <div class="field">
-            <label>Kapanışta Otomatik Yedekleme</label>
-            <select id="setAutoBackupEnabled">
-              <option value="true" ${s.autoBackupEnabled !== false ? 'selected' : ''}>Açık (Son 10 yedeği saklar)</option>
-              <option value="false" ${s.autoBackupEnabled === false ? 'selected' : ''}>Kapalı</option>
-            </select>
-          </div>
-          <div class="field" style="grid-column:1 / -1;">
-            <label>🤖 Ücretsiz Yapay Zeka Foto Analiz Anahtarı (Gemini API Key)</label>
-            <input type="password" id="setGeminiApiKey" value="${esc(s.geminiApiKey || '')}" placeholder="Yerleşik anahtar aktif (Değiştirmek isterseniz yeni AIza... / AQ... kodunu yazın)" />
-            <div style="font-size:11.5px; opacity:0.9; margin-top:4px; color:#15803d; font-weight:600;">
-              ${s.geminiApiKey ? '✅ Özel API anahtarınız aktif.' : '✅ Yerleşik Gemini Yapay Zeka anahtarı aktif! Ekstra kod girmeden hem masaüstü hem telefon uygulamasında çalışır.'}
-            </div>
-          </div>
-        </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
-          <button class="btn btn-primary" id="btnSaveSettings">💾 Tüm Ayarları Kaydet</button>
-          <button class="btn btn-green" id="btnExportBackup">💾 Yedek İndir (.json)</button>
-          <button class="btn" id="btnImportBackup">📂 Yedekten Geri Yükle</button>
-          <button class="btn" id="btnRunAutoBackupNow">🛡️ Şimdi Otomatik Yedek Al</button>
-          <button class="btn" id="btnOpenBackupFolder">📁 Yedek Klasörünü Aç</button>
-          <button class="btn btn-danger" id="btnResetDefaults">🔄 Varsayılanlara Sıfırla</button>
-        </div>
-        ${state.appInfo.dataPath ? `<p style="font-size:12px; color:var(--text-muted); margin-top:12px;">Veri dosyası: <code>${esc(state.appInfo.dataPath)}</code></p>` : ''}
       </div>
 
       <div class="card" style="margin-top:16px;">
@@ -1304,6 +1218,86 @@
           HTTPS Telefon Adresi: <code>https://gulay24414-sys.github.io/aricilik-asistanim/</code>
         </p>
       </div>
+      </div>
+
+      <div class="sub-tab-panel ${activeSet === 'theme' ? 'active' : ''}" data-subtab-panel-group="settings" data-subtab-panel="theme">
+      <div style="margin-bottom:16px;">
+        ${window.APIARY_FEATURES.renderAppearanceControlsHtml(s, helpers.THEMES, helpers.ACCENT_OPTIONS, 'set', 'theme')}
+      </div>
+      </div>
+
+      <div class="sub-tab-panel ${activeSet === 'font' ? 'active' : ''}" data-subtab-panel-group="settings" data-subtab-panel="font">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h3 class="card-title">🔤 Yazı Boyutu & Renk Ayarları</h3>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Yazı Boyutu: <strong id="setFontSizeVal">${Number(s.fontSize || 14)} px</strong></label>
+            <input type="range" id="setFontSizeRange" min="12" max="20" step="1" value="${Number(s.fontSize || 14)}" />
+          </div>
+          <div class="field">
+            <label>Genel Yazı Rengi (Özel Seçim veya Tema Varsayılanı)</label>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <input type="color" id="setFontColorPicker" value="${esc(s.fontColor || '#2a1808')}" style="width:52px; height:36px; padding:2px;" />
+              <button type="button" class="btn btn-sm" id="btnResetFontColor">Tema Varsayılanı</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Uyarı & Dikkat Yazı Rengi</label>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <input type="color" id="setAlertColorPicker" value="${esc(s.alertColor || '#2a1808')}" style="width:52px; height:36px; padding:2px;" />
+              <button type="button" class="btn btn-sm" id="btnResetAlertColor">Varsayılana Dön</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h3 class="card-title">🔤 Yazı Karakteri, Kalınlık, Yazı Rengi & Logo / İkon Seçimi</h3>
+        </div>
+        ${window.APIARY_FEATURES.renderAppearanceControlsHtml(s, helpers.THEMES, helpers.ACCENT_OPTIONS, 'set', 'font')}
+      </div>
+      </div>
+
+      <div class="sub-tab-panel ${activeSet === 'sound' ? 'active' : ''}" data-subtab-panel-group="settings" data-subtab-panel="sound">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h3 class="card-title">🎵 Doğa İle Uyumlu Gerçekçi Müzik Seçenekleri</h3>
+        </div>
+        <div class="form-grid" style="margin-bottom:0;">
+          <div class="field">
+            <label>Müzik Kontrolleri</label>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btnSetMusicPrev" title="Önceki">⏮️ Önceki</button>
+              <button type="button" class="btn btn-sm ${s.musicEnabled ? 'btn-green' : 'btn-primary'}" id="btnSetMusicToggle">
+                ${s.musicEnabled ? '🔊 Çalıyor' : '▶️ Başlat'}
+              </button>
+              <button type="button" class="btn btn-sm" id="btnSetMusicStop" title="Durdur">⏹️ Durdur</button>
+              <button type="button" class="btn btn-sm" id="btnSetMusicNext" title="Sonraki">⏭️ Sonraki</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Müzik Seçimi (${(M.getAllTracks ? M.getAllTracks() : M.TRACKS).length} Parça)</label>
+            <select id="setMusicTrackSelect">
+              ${(M.getAllTracks ? M.getAllTracks() : M.TRACKS).map((tr) => `<option value="${esc(tr.id)}" ${(s.musicTrack || 'classical-canon') === tr.id ? 'selected' : ''}>${esc(tr.name)}${tr.desc ? ' — ' + esc(tr.desc) : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Ses Seviyesi: <strong id="setMusicVolVal">%${Math.round((s.musicVolume != null ? Number(s.musicVolume) : 0.35) * 100)}</strong></label>
+            <input type="range" id="setMusicVolRange" min="0" max="100" value="${Math.round((s.musicVolume != null ? Number(s.musicVolume) : 0.35) * 100)}" />
+          </div>
+          <div class="field">
+            <label>Kendi MP3 / Müzik Dosyalarım (${(s.customMusicFiles || []).length} özel dosya)</label>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-primary" id="btnPickCustomMusic">📂 Bilgisayardan MP3 Seç</button>
+              ${(s.customMusicFiles || []).length > 0 ? '<button type="button" class="btn btn-sm btn-danger" id="btnClearCustomMusic">Listeyi Temizle</button>' : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
     `;
   }
 
@@ -1318,6 +1312,13 @@
     const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
     const adjIdx = typeof getAdjustedPlanIndexFn === 'function' ? getAdjustedPlanIndexFn(monthIdx) : monthIdx;
     const plan = typeof getMonthlyPlanFn === 'function' ? getMonthlyPlanFn(monthIdx) : null;
+
+    const FL = (typeof window !== 'undefined' && window.ARICILIK_FLORA) || null;
+    const calSettings = (data && data.settings) || {};
+    const calLocName = calSettings.customLocationLabel || [calSettings.district, calSettings.city].filter(Boolean).join(', ') || 'Bölgeniz';
+    const monthFlora = FL && typeof FL.getMonthFloraItems === 'function' ? FL.getMonthFloraItems(calSettings, monthIdx + 1) : { items: [] };
+    const monthFloraNames = (monthFlora.items || []).map((f) => f.name).join(', ');
+    const highNectarFlow = (monthFlora.items || []).find((f) => /yüksek/i.test(String(f.nectar || '')));
 
     // 1. Mevsimsel Beslenme Aralığı, Başlangıç, Kesilme, Ana Arı ve Yavrulama Dönemleri (12 Ay Tam Kapsam)
     if (adjIdx === 0) {
@@ -1334,13 +1335,18 @@
         addMarker(toIso(year, monthIdx, d), { kind: 'feed', icon: '🍯', short: '1:1 Şurup Günü', title: 'İlkbahar Teşvik Beslemesi (1:1 Şurup)', detail: 'Haftalık 1:1 teşvik şurubu kontrol günü.' });
       }
     } else if (adjIdx === 3) {
-      addMarker(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', short: 'Son 1:1 Teşvik', title: 'Nisan Başı: Son 1:1 Teşvik Beslemesi', detail: 'Kanola açmadan önce yalnızca zayıf kolonilere hafif teşvik verilir.' });
-      addMarker(toIso(year, monthIdx, 12), { kind: 'stop', icon: '⛔', short: 'Kanola — Şurubu Kes!', title: 'Nisan Ortası Kanola Başlangıcı — Şurubu Kes!', detail: 'Silivri/Marmara’da kanola açtığı için şeker şurubu kesinlikle kesilir; bala şurup karışmaz.' });
+      addMarker(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', short: 'Son 1:1 Teşvik', title: `Nisan Başı (${calLocName}): 1:1 Teşvik Beslemesi`, detail: monthFloraNames ? `${calLocName} florası (${monthFloraNames}) açmadan önce yalnızca zayıf kolonilere hafif teşvik verilir.` : 'Yalnızca zayıf kolonilere hafif teşvik verilir.' });
+      if (highNectarFlow && highNectarFlow.start) {
+        const stopDay = Math.min(daysInMonth, Math.max(1, Number(String(highNectarFlow.start).split('-')[1] || 12)));
+        addMarker(toIso(year, monthIdx, stopDay), { kind: 'stop', icon: '⛔', short: `${highNectarFlow.name} — Şurubu Kes!`, title: `${calLocName}: ${highNectarFlow.name} Başlangıcı — Şurubu Kes!`, detail: `${calLocName} bölgesinde ${highNectarFlow.name} açtığı için şeker şurubu kesinlikle kesilir; bala şurup karışmaz.` });
+      }
     } else if (adjIdx === 4) {
-      addMarker(toIso(year, monthIdx, 1), { kind: 'stop', icon: '🌼', short: 'Kanola/Akasya (Şurup Yok)', title: 'Mayıs: Kanola & Akasya Akımı — Şurup Verilmez', detail: 'Doğal nektar akımı sürdüğü için şurup beslemesi kapalıdır; kat ve oğul kontrolü yapılır.' });
-      addMarker(toIso(year, monthIdx, 15), { kind: 'stop', icon: '⛔', short: 'Besleme Kapalı', title: 'Mayıs Ortası — Bal Akımı Öncesi', detail: 'Şeker şurubu verilmez.' });
+      const mLabel = monthFloraNames || 'İlkbahar Florası';
+      addMarker(toIso(year, monthIdx, 1), { kind: 'stop', icon: '🌼', short: `${(monthFlora.items[0] && monthFlora.items[0].name) || 'Flora'} (Şurup Yok)`, title: `Mayıs (${calLocName}): ${mLabel} — Şurup Verilmez`, detail: `${calLocName} için doğal nektar akımı (${mLabel}) sürdüğü için şurup beslemesi kapalıdır; kat ve oğul kontrolü yapılır.` });
+      addMarker(toIso(year, monthIdx, 15), { kind: 'stop', icon: '⛔', short: 'Besleme Kapalı', title: 'Mayıs Ortası — Doğal Nektar Dönemi', detail: 'Şeker şurubu verilmez.' });
     } else if (adjIdx === 5 || adjIdx === 6) {
-      addMarker(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', short: 'Şurup Yasak', title: 'Ana Bal Akımı — Tüm Besleme Kesildi', detail: 'Saf bal kalitesi için şeker şurubu ve kek kesinlikle verilmez.' });
+      const mLabel = monthFloraNames || 'Ana Bal Akımı';
+      addMarker(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', short: 'Şurup Yasak', title: `${calLocName}: ${mLabel} — Tüm Besleme Kesildi`, detail: `Saf bal kalitesi için (${mLabel}) şeker şurubu ve kek kesinlikle verilmez.` });
       addMarker(toIso(year, monthIdx, 15), { kind: 'stop', icon: '⛔', short: 'Besleme Yapılmaz', title: 'Bal Akımı Ortası (Besleme Kapalı)', detail: 'Doğal nektar akımı devam etmektedir.' });
     } else if (adjIdx === 7) {
       addMarker(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', short: 'Hasat (Şurup Yok)', title: 'Ağustos Hasat Dönemi — Şurup Verilmez', detail: 'Bal sağımı tamamlanana kadar besleme yapılmaz.' });
@@ -1476,15 +1482,20 @@
       `;
     }).join('');
 
+    const FL = (typeof window !== 'undefined' && window.ARICILIK_FLORA) || null;
+    const calS = (data && data.settings) || {};
+    const calLoc = calS.customLocationLabel || [calS.district, calS.city].filter(Boolean).join(', ') || 'Bölgeniz';
+    const curMFlora = FL && typeof FL.getMonthFloraItems === 'function' ? FL.getMonthFloraItems(calS, monthIdx + 1) : { items: [] };
+    const curFloraText = (curMFlora.items || []).map((f) => f.name).join(', ');
     const adjIdx = typeof getAdjustedPlanIndexFn === 'function' ? getAdjustedPlanIndexFn(monthIdx) : monthIdx;
     const feedGuideByAdj = {
       0: '🍰 Ocak: Sıvı şurup verilmez. Yalnızca stoğu azalan kovanlara üstten katı kış keki/fondan konur.',
       1: '🍰🌾 Şubat: Kış keki devam eder; 15 Şubat sonrası polenli kek başlanabilir, 28 Şubat kek dönemi sonudur.',
-      2: '🍯 Mart: 1 Mart’ta 1:1 ilkbahar teşvik şurubu başlar (12°C üzeri akşamüstü) + gerekirse polenli kek.',
-      3: '⛔ Nisan (Silivri/Marmara): 1–10 Nisan son hafif teşvik verilir; 12–15 Nisan’da KANOLA açtığı için şurup beslemesi KESİLİR!',
-      4: '⛔ Mayıs: Kanola sonu & Akasya akımı — Şurup beslemesi YAPILMAZ; kat verme ve oğul kontrolü yapılır.',
-      5: '⛔ Haziran: Ihlamur & Ayçiçeği başlangıcı — Şurup ve kek beslemesi tamamen KESİKTİR.',
-      6: '⛔ Temmuz: Silivri Ayçiçeği Ana Bal Akımı — Şurup beslemesi YAPILMAZ, Temmuz sonu sağım başlar.',
+      2: `🍯 Mart (${calLoc}): 1 Mart’ta 1:1 ilkbahar teşvik şurubu başlar (12°C üzeri akşamüstü)${curFloraText ? ` · Flora: ${curFloraText}` : ''}.`,
+      3: `⛔ Nisan (${calLoc}): ${curFloraText ? `Aktif flora (${curFloraText}) açtığında şurup beslemesi KESİLİR!` : '1–10 Nisan hafif teşvik; nektar açılınca şurup kesilir.'}`,
+      4: `⛔ Mayıs (${calLoc}): ${curFloraText || 'Doğal nektar'} akımı — Şurup beslemesi YAPILMAZ; kat verme ve oğul kontrolü yapılır.`,
+      5: `⛔ Haziran (${calLoc}): ${curFloraText || 'Yaz florası'} bal akımı — Şurup ve kek beslemesi tamamen KESİKTİR.`,
+      6: `⛔ Temmuz (${calLoc}): ${curFloraText || 'Ana bal akımı'} — Şurup beslemesi YAPILMAZ, Temmuz sonu sağım başlar.`,
       7: '🍯 Ağustos: Hasat bitene kadar besleme yapılmaz; 18 Ağustos sonrası sağım bittiyse kış arısı için 1:1 teşvik başlar.',
       8: '🍯 Eylül: 1 Eylül’de 2:1 koyu sonbahar kışlık stok şurubu BAŞLAR.',
       9: '⛔ Ekim: 2:1 stok şurubu 22 Ekim’e kadar sürer; 25 Ekim’de tüm sıvı şurup KESİLİR, katı keke geçilir.',
@@ -1535,13 +1546,14 @@
     `;
   }
 
-  function render7DayPlannerCard(weatherDaily) {
+  function render7DayPlannerCard(weatherDaily, locationLabel = '') {
     const days = Array.isArray(weatherDaily) ? weatherDaily.slice(0, 7) : [];
+    const locLine = locationLabel ? `📍 ${esc(locationLabel)} — ` : '';
     if (days.length === 0) {
       return `
         <div class="card" style="margin-bottom:16px;">
           <div class="card-header"><h3 class="card-title">📆 7 Günlük Hava Tabanlı Bakım Planlayıcı</h3></div>
-          <p style="margin:0; font-size:13px; color:var(--text-muted);">İnternet hava durumu verisi alındığında önümüzdeki 7 günün kovan açma uygunluğu burada planlanır.</p>
+          <p style="margin:0; font-size:13px; color:var(--text-muted);">${locLine}İnternet hava durumu verisi alındığında önümüzdeki 7 günün kovan açma uygunluğu burada planlanır.</p>
         </div>
       `;
     }
@@ -1563,8 +1575,8 @@
       <div class="card" style="margin-bottom:16px;">
         <div class="card-header">
           <div>
-            <h3 class="card-title">📆 7 Günlük Hava Tahmini & Bakım Planlayıcı</h3>
-            <span style="font-size:12.5px; color:var(--text-muted);">${bestDays.length > 0 ? `Bu hafta kovan açmak için en uygun günler: ${bestDays.join(', ')}` : 'Bu hafta kovan açmak için tam uygun gün görünmüyor; acil olmayan bakımları erteleyin.'}</span>
+            <h3 class="card-title">📆 7 Günlük Hava Tahmini & Bakım Planlayıcı ${locationLabel ? `<span class="badge badge-amber" style="margin-left:6px;">📍 ${esc(locationLabel)}</span>` : ''}</h3>
+            <span style="font-size:12.5px; color:var(--text-muted);">${locLine}${bestDays.length > 0 ? `Bu hafta kovan açmak için en uygun günler: ${bestDays.join(', ')}` : 'Bu hafta kovan açmak için tam uygun gün görünmüyor; acil olmayan bakımları erteleyin.'}</span>
           </div>
         </div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:8px;">

@@ -74,32 +74,38 @@
       addAutoCal(`feed-${f.id}`, addDaysIso(f.date, f.nextDays), `🍯 ${h ? h.name : 'Genel'}: Sonraki Besleme`, `${f.type} (${f.amount}) planlanan besleme günü.`);
     });
 
-    // 5. Yaklaşan (30 gün içindeki) kritik mevsimsel tarihleri takvime işle
+    // 5. Yaklaşan (30 gün içindeki) seçili konuma özel kritik mevsimsel tarihleri takvime işle
     const yr = new Date().getFullYear();
-    [
-      { md: '02-15', t: '🍰 Polenli / Proteinli Kek Başlangıcı' },
-      { md: '03-01', t: '🌸 Erken İlkbahar Florası & 1:1 Teşvik' },
-      { md: '04-12', t: '⛔ Kanola Açılışı — Şurubu Kes!' },
-      { md: '05-05', t: '⛔ Akasya & Oğul Zirvesi — Şurup Yasak' },
-      { md: '06-01', t: '⛔ Ihlamur & Kestane Akımı' },
-      { md: '06-25', t: '⛔ Ayçiçeği Ana Bal Akımı — Besleme Yasak' },
-      { md: '08-15', t: '🍯 Hasat Sonrası Kış Arısı & Varroa' },
-      { md: '09-01', t: '🌸 Püren / 2:1 Kışlık Stok Dönemi' },
-      { md: '10-25', t: '⛔ Sıvı Şurup Beslemesini Kes!' },
-      { md: '11-15', t: '❄️ Kış Salkımı Öncesi Son Kontrol' }
-    ].forEach((ms) => {
+    const FL = (root && root.ARICILIK_FLORA) || null;
+    const msList = FL && typeof FL.buildDynamicSeasonalMilestones === 'function'
+      ? FL.buildDynamicSeasonalMilestones(data.settings || {})
+      : [
+          { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı' },
+          { md: '03-01', title: '🌸 Erken İlkbahar Florası & 1:1 Teşvik' },
+          { md: '10-25', title: '⛔ Sıvı Şurup Beslemesini Kes!' },
+          { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Kontrol' }
+        ];
+    const s = data.settings || {};
+    const curLocSig = `${s.city || ''}|${s.district || ''}|${s.customLocationLabel || ''}`.toLowerCase();
+    if (data._lastCalLocSig !== curLocSig) {
+      const beforeMs = data.calendarEvents.length;
+      data.calendarEvents = data.calendarEvents.filter((ev) => !String(ev.autoKey || '').startsWith('ms-'));
+      data._lastCalLocSig = curLocSig;
+      if (data.calendarEvents.length !== beforeMs) dirty = true;
+    }
+    msList.forEach((ms) => {
       const targetIso = `${yr}-${ms.md}`;
       const diff = daysFromToday(targetIso);
       if (diff >= 0 && diff <= 30) {
-        addAutoCal(`ms-${yr}-${ms.md}`, targetIso, ms.t, 'Bölgesel mevsimsel kritik arıcılık tarihi.');
+        addAutoCal(`ms-${yr}-${ms.md}`, targetIso, ms.title || ms.t, ms.text || 'Bölgesel mevsimsel kritik arıcılık tarihi.');
       }
     });
 
-    // 6. 1-2 gün içindeki kritik hava olaylarını takvime işle
-    if (Array.isArray(weatherDaily) && weatherDaily.length > 1) {
-      for (let i = 1; i <= Math.min(2, weatherDaily.length - 1); i++) {
+    // 6. 3 gün içindeki kritik hava olaylarını takvime işle (günü geçenler üstteki filtreyle otomatik silinir)
+    if (Array.isArray(weatherDaily) && weatherDaily.length > 0) {
+      for (let i = 0; i <= Math.min(3, weatherDaily.length - 1); i++) {
         const wd = weatherDaily[i];
-        if (!wd || !wd.date) continue;
+        if (!wd || !wd.date || wd.date < today) continue;
         if (Number(wd.tempMin) <= 3) {
           addAutoCal(`wx-frost-${wd.date}`, wd.date, `❄️ Soğuk / Don Riski (${wd.tempMin}°C)`, 'Kovanları açmayın, uçuş deliklerini daraltın.');
         }
@@ -149,6 +155,14 @@
         seenDirty = true;
       }
     });
+    // Günü geçmiş / artık aktif olmayan silinmiş uyarı anahtarlarını temizle
+    if (Array.isArray(state.data.dismissedAlertKeys)) {
+      const cleanedDismissed = state.data.dismissedAlertKeys.filter((k) => activeTitles.has(k));
+      if (cleanedDismissed.length !== state.data.dismissedAlertKeys.length) {
+        state.data.dismissedAlertKeys = cleanedDismissed;
+        seenDirty = true;
+      }
+    }
     if (seenDirty && root && root.apiaryBridge && root.apiaryBridge.saveData) {
       root.apiaryBridge.saveData(state.data).catch(() => {});
     }
@@ -168,19 +182,19 @@
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <span class="badge ${unreadActionCount > 0 ? 'badge-red' : 'badge-green'}">${unreadActionCount} Okunmamış Uyarı</span>
-            ${dismissed.size > 0 ? `<button type="button" class="btn btn-sm" id="btnResetDesktopAlerts">↺ Okunanları Tekrar Göster (${dismissed.size})</button>` : ''}
+            ${dismissed.size > 0 ? `<button type="button" class="btn btn-sm" id="btnResetDesktopAlerts">↺ Silinenleri Geri Getir (${dismissed.size})</button>` : ''}
           </div>
         </div>
       </div>
       <div style="display:flex; flex-direction:column; gap:10px;">
-        ${visibleAlerts.length === 0 ? '<div class="card"><p style="margin:0;">Tüm uyarılar okundu olarak işaretlendi.</p></div>' : visibleAlerts.map((a) => `
+        ${visibleAlerts.length === 0 ? '<div class="card"><p style="margin:0;">Şu an aktif risk veya uyarı bulunmuyor.</p></div>' : visibleAlerts.map((a) => `
           <div class="alert-box ${a.type === 'amber' ? '' : escapeHtml(a.type)}" style="margin:0;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
               <div>
                 <h4>${escapeHtml(a.title)}</h4>
                 <p>${escapeHtml(a.text)}</p>
               </div>
-              <button type="button" class="btn btn-sm" data-dismiss-desktop-alert="${escapeHtml(a.title)}" style="flex-shrink:0;">✓ Okundu</button>
+              <button type="button" class="btn btn-sm btn-danger" data-dismiss-desktop-alert="${escapeHtml(a.title)}" style="flex-shrink:0;">🗑️ Sil</button>
             </div>
           </div>
         `).join('')}
@@ -194,12 +208,16 @@
       const active = getActiveDesktopAlerts(state, extraMod);
       const urgent = active.filter((a) => a.type === 'danger' || a.type === 'amber');
       if (urgent.length === 0) return;
-      const today = todayIso();
-      const sentKey = `aricilik_desktop_sent_${today}`;
+      const sentKey = 'aricilik_desktop_sent_keys';
       let sentList = [];
       try { sentList = JSON.parse(localStorage.getItem(sentKey) || '[]'); } catch (_e) { sentList = []; }
+      const activeTitlesSet = new Set(active.map((a) => a.title));
+      sentList = sentList.filter((t) => activeTitlesSet.has(t));
       const nextAlert = urgent.find((a) => !sentList.includes(a.title));
-      if (!nextAlert) return;
+      if (!nextAlert) {
+        try { localStorage.setItem(sentKey, JSON.stringify(sentList)); } catch (_e) {}
+        return;
+      }
       const fire = () => {
         const n = new Notification(nextAlert.title, {
           body: nextAlert.text || 'Detaylar için Uyarılar ekranını açın.'

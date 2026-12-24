@@ -10,7 +10,7 @@
       label: 'Güney & Doğu Marmara (Bursa / Yalova / Kocaeli)',
       flowers: [
         { id: 'meyve', icon: '🌸', name: 'Meyve Ağaçları (Erik, Badem, Kiraz)', start: '03-10', peak: '03-28', end: '04-22', nectar: 'Orta', pollen: 'Çok yüksek', note: 'Erken ilkbahar poleni ve nektarıyla kuluçkayı hızlandırır.' },
-        { id: 'kanola', icon: '🌼', name: 'Kanola (Kolza)', start: '04-06', peak: '04-22', end: '05-12', nectar: 'Yüksek', pollen: 'Yüksek', note: 'Hızlı kristalize olan nektar gelir; teşvik şurubu kesilmelidir.' },
+        { id: 'erguvan_bogurtlen', icon: '🫐', name: 'Erguvan & Böğürtlen', start: '04-12', peak: '05-05', end: '06-05', nectar: 'Orta', pollen: 'Yüksek', note: 'Bursa ve Güney Marmara vadilerinde güçlü bahar polen ve nektar desteği sağlar.' },
         { id: 'akasya', icon: '🌼', name: 'Akasya', start: '04-20', peak: '05-10', end: '06-02', nectar: 'Çok yüksek', pollen: 'Düşük', note: 'Açık renkli kaliteli akasya nektarı akar; oğul kontrolü şarttır.' },
         { id: 'dag_cicegi', icon: '🌸', name: 'Dağ & Kır Çiçeği', start: '05-12', peak: '06-02', end: '07-16', nectar: 'Orta', pollen: 'Yüksek', note: 'Uludağ etekleri ve yüksek meralarda zengin polen-nektar kaynağı.' },
         { id: 'ihlamur', icon: '🌿', name: 'Ihlamur', start: '05-24', peak: '06-14', end: '07-12', nectar: 'Çok yüksek', pollen: 'Orta', note: 'Nemli ve ılık sabahlarda en yoğun ıhlamur kokusu ve akımı görülür.' },
@@ -144,7 +144,9 @@
   function resolveFloraProfile(settings) {
     const s = settings || {};
     const custom = s.customFlora;
-    if (custom && Array.isArray(custom.flowers) && custom.flowers.length > 0) {
+    const curLocKey = `${s.district || ''}|${s.city || ''}|${s.customLocationLabel || ''}`.toLowerCase();
+    const customMatchesLoc = !custom || !custom.locationKey || !curLocKey || custom.locationKey === curLocKey;
+    if (custom && customMatchesLoc && Array.isArray(custom.flowers) && custom.flowers.length > 0) {
       const cleanFlowers = custom.flowers.map((f, i) => sanitizeFlowerItem(f, i)).filter(Boolean);
       if (cleanFlowers.length > 0) {
         return {
@@ -555,23 +557,37 @@
       if (wd && wd.date) byDate[wd.date] = wd;
     });
 
-    const nowDate = parseIsoDate(today) || new Date();
-    const monOffset = (nowDate.getDay() + 6) % 7;
-    const mondayIso = addDaysDate(today, -monOffset);
-
+    // Bugünden itibaren 7 gün (hava tahmini verisi yalnızca bugün ve sonrası için var)
     for (let i = 0; i < 7; i++) {
-      const iso = addDaysDate(mondayIso, i);
+      const iso = addDaysDate(today, i);
       const wd = byDate[iso];
-      const evalDay = wd ? evaluateDayForecast(wd, settings, climateShiftDays) : null;
+      let evalDay = null;
+      try { evalDay = wd ? evaluateDayForecast(wd, settings, climateShiftDays) : null; } catch (_e) { evalDay = null; }
       const flora = computeFlowerTimeline(settings, iso, climateShiftDays);
-      let icon = evalDay ? evalDay.flowIcon : (flora.active.length > 0 ? '🌸' : '❄️');
-      let label = evalDay ? evalDay.flowLevel : (flora.overallStatus === 'zirvede' ? 'yoğun' : flora.active.length > 0 ? 'az' : '—');
+      const hasFlora = flora.active.length > 0;
+      let icon;
+      let label;
+      let hint;
+      if (evalDay) {
+        icon = evalDay.flowIcon;
+        label = evalDay.flowLevel;
+        hint = evalDay.explanation;
+        if (label === '—') label = hasFlora ? 'az' : 'akım yok';
+        if (!hasFlora && evalDay.flowLevel !== '—') label = 'akım yok';
+      } else {
+        icon = hasFlora ? '🌸' : '❄️';
+        label = flora.overallStatus === 'zirvede' ? 'yoğun' : hasFlora ? 'az' : 'akım yok';
+        hint = 'Hava tahmini yok; yalnızca çiçek takvimine göre.';
+      }
       list.push({
         iso,
         dayShort: getDayShortTr(iso),
         isToday: iso === today,
         icon,
-        label
+        label,
+        temp: evalDay ? evalDay.tempMax : null,
+        noFlow: !hasFlora,
+        hint
       });
     }
     return list;
@@ -623,6 +639,43 @@
     return items;
   }
 
+  function getMonthFloraItems(settings, month1to12) {
+    const prof = resolveFloraProfile(settings || {});
+    const m = Number(month1to12 || 1);
+    const items = (prof.flowers || []).filter((fl) => {
+      const sm = Number(String(fl.start || '').split('-')[0] || 0);
+      const em = Number(String(fl.end || '').split('-')[0] || 0);
+      if (!sm || !em) return false;
+      return sm <= em ? (m >= sm && m <= em) : (m >= sm || m <= em);
+    });
+    return { label: prof.label || 'Yerel Flora', items };
+  }
+
+  function buildDynamicSeasonalMilestones(settings) {
+    const s = settings || {};
+    const prof = resolveFloraProfile(s);
+    const locName = s.customLocationLabel || [s.district, s.city].filter(Boolean).join(', ') || prof.label || 'Bölgeniz';
+    const list = [
+      { md: '02-15', title: `🍰 ${locName}: Polenli / Proteinli Kek Başlangıcı`, text: `${locName} kış çıkışında ılıman günlerde yavru gelişimini desteklemek için polenli kek verilebilir.` },
+      { md: '03-01', title: `🌸 ${locName}: Erken İlkbahar & 1:1 Teşvik`, text: `Hava 12–14°C üzerine çıktığında akşamüstü 1:1 teşvik beslemesine başlanabilir.` }
+    ];
+    (prof.flowers || []).forEach((fl) => {
+      if (!fl || !fl.start) return;
+      const isHigh = /yüksek/i.test(String(fl.nectar || ''));
+      list.push({
+        md: fl.start,
+        title: `${isHigh ? '⛔' : '🌸'} ${locName} — ${fl.name} Açılışı${isHigh ? ' (Şurubu Kes!)' : ''}`,
+        text: `${fl.note || `${fl.name} çiçeklenmesi başlıyor.`} (Nektar: ${fl.nectar || 'Orta'}, Polen: ${fl.pollen || 'Orta'})`
+      });
+    });
+    list.push(
+      { md: '09-01', title: `🍯 ${locName}: Sonbahar 2:1 Kışlık Stok Dönemi`, text: 'Hasat ve Varroa sonrası kış arısı ve stok için 2:1 koyu şurup dönemi.' },
+      { md: '10-25', title: '⛔ Sıvı Şurup Beslemesini Kes!', text: 'Hava soğumadan sıvı şurup kesilir; rutubet önlenir, gerekirse katı kış kekine geçilir.' },
+      { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Stok & Uçuş Deliği Kontrolü', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
+    );
+    return list;
+  }
+
   const api = {
     FLORA_PROFILES,
     sanitizeMmDd,
@@ -630,6 +683,8 @@
     buildFloraResearchPrompt,
     parseFloraResearchResponse,
     resolveFloraProfile,
+    getMonthFloraItems,
+    buildDynamicSeasonalMilestones,
     weatherCodeToMeta,
     formatDayMonthTr,
     getDayShortTr,

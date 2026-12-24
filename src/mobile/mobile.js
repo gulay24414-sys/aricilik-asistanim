@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.2';
+  const MOBILE_VERSION = '1.7.3';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -394,11 +394,14 @@
           return true;
         }
       } else if (CS.pullFromSupabase) {
+        const prevLoc = `${(mState.data && mState.data.settings && mState.data.settings.lat) || ''},${(mState.data && mState.data.settings && mState.data.settings.lon) || ''},${(mState.data && mState.data.settings && mState.data.settings.city) || ''}`;
         const gr = await CS.pullFromSupabase(cloudCfg);
         if (gr && gr.ok && gr.data && typeof gr.data === 'object') {
           mState.data = gr.data;
           mState.lastSync = new Date().toISOString();
           saveLocal();
+          const nextLoc = `${(mState.data && mState.data.settings && mState.data.settings.lat) || ''},${(mState.data && mState.data.settings && mState.data.settings.lon) || ''},${(mState.data && mState.data.settings && mState.data.settings.city) || ''}`;
+          if (nextLoc !== prevLoc) fetchMobileWeatherForAlerts().catch(() => {});
           if (!silent) showToast('☁️ Güncel veriler buluttan alındı!');
           render();
           return true;
@@ -453,6 +456,7 @@
             }
             if (!silent) showToast('Masaüstü senkronizasyon yanıtı geçersiz.');
           } else {
+            const prevLoc = `${(mState.data && mState.data.settings && mState.data.settings.lat) || ''},${(mState.data && mState.data.settings && mState.data.settings.lon) || ''},${(mState.data && mState.data.settings && mState.data.settings.city) || ''}`;
             const res = await fetch(`${base}/api/data`, fetchOpts);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const json = await res.json();
@@ -462,6 +466,8 @@
               localStorage.setItem(SERVER_URL_KEY, base);
               mState.lastSync = new Date().toISOString();
               saveLocal();
+              const nextLoc = `${(mState.data && mState.data.settings && mState.data.settings.lat) || ''},${(mState.data && mState.data.settings && mState.data.settings.lon) || ''},${(mState.data && mState.data.settings && mState.data.settings.city) || ''}`;
+              if (nextLoc !== prevLoc) fetchMobileWeatherForAlerts().catch(() => {});
               if (!silent) showToast('Güncel veriler masaüstünden alındı.');
               render();
               return true;
@@ -627,20 +633,17 @@
       }
     });
 
-    // 6. Silivri Bölgesi Gerçek Flora & Arıcılık Kritik Tarihleri
+    // 6. Seçili Konuma Göre Dinamik Flora & Arıcılık Kritik Tarihleri
     const curYr = new Date().getFullYear();
-    const milestones = [
-      { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı', text: 'Silivri kış çıkışında ılıman günlerde yavru gelişimi için polenli kek verilebilir.' },
-      { md: '03-01', title: '🌸 Silivri Erken İlkbahar (Erik, Badem, Hardal, Karahindiba) & 1:1 Teşvik', text: 'Polen akışı başlar; hava 12–14°C üstünde akşamüstü 1:1 teşvik başlanır.' },
-      { md: '04-12', title: '⛔ Silivri Kanola (Kolza) Açılışı — Şurubu Kes!', text: 'Nisan ortası–Mayıs ortası kanola nektarı başlar; şurup kesilir, kat ve oğul kontrolü yapılır.' },
-      { md: '05-05', title: '⛔ Silivri Yalancı Akasya & Oğul Zirvesi — Şurup Yasak', text: 'Mayıs boyunca akasya ve kır çiçekleri açar; şurup verilmez, haftalık yüksük kontrolü yapılır.' },
-      { md: '06-01', title: '⛔ Silivri Kuzeyi Ihlamur & Kestane Akımı', text: 'Haziran boyunca ıhlamur ve kestane nektarı akar; şurup ve kek verilmez.' },
-      { md: '06-25', title: '⛔ Silivri Ayçiçeği Ana Bal Akımı — Besleme Yasak', text: 'Haziran sonu–Temmuz sonu Silivri ayçiçeği ana bal akımıdır; besleme yapılmaz, zirai ilaçlamalara dikkat edilir.' },
-      { md: '08-15', title: '🍯 Ayçiçeği Hasat Sonrası Kış Arısı Teşviki & Varroa', text: 'Sağım bittiyse kış arısı için hafif 1:1 teşvik ve Varroa mücadelesi yapılır.' },
-      { md: '09-01', title: '🌸 Silivri Püren / Funda Dönemi & 2:1 Kışlık Stok', text: 'Eylül–Kasım püren merasında besleme yapılmaz; püren yoksa 2:1 kışlık stok şurubu başlar.' },
-      { md: '10-25', title: '⛔ Sıvı Şurubu Kes!', text: 'Hava soğumadan sıvı şurup kesilir, gerekirse katı kış kekine geçilir.' },
-      { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Kontrol', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
-    ];
+    const sLocMob = (mState.data && mState.data.settings) || {};
+    const milestones = FL && typeof FL.buildDynamicSeasonalMilestones === 'function'
+      ? FL.buildDynamicSeasonalMilestones(sLocMob)
+      : [
+          { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı', text: 'Ilıman günlerde yavru gelişimi için polenli kek verilebilir.' },
+          { md: '03-01', title: '🌸 Erken İlkbahar Florası & 1:1 Teşvik', text: 'Hava 12–14°C üstünde akşamüstü 1:1 teşvik başlanır.' },
+          { md: '10-25', title: '⛔ Sıvı Şurubu Kes!', text: 'Hava soğumadan sıvı şurup kesilir, gerekirse katı kış kekine geçilir.' },
+          { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Kontrol', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
+        ];
     milestones.forEach((ms) => {
       const targetIso = `${curYr}-${ms.md}`;
       const diff = -daysBetween(targetIso);
@@ -653,31 +656,52 @@
       }
     });
 
-    // 7. Hava Durumu Entegreli 1–2 Gün Önceden Uyarılar
+    // 7. Hava Durumu Entegreli: 3 Gün Sonrasına Kadar Riskli Durumlar + 1 Hafta İçinde Önemli Doğa Olayı
     const wdList = mState.weatherDaily || [];
-    for (let i = 1; i <= Math.min(2, wdList.length - 1); i++) {
+    const snowCodes = new Set([71, 73, 75, 77, 85, 86]);
+    const stormCodes = new Set([95, 96, 99]);
+    for (let i = 0; i <= Math.min(3, wdList.length - 1); i++) {
       const wd = wdList[i];
-      if (!wd) continue;
-      const dayLbl = i === 1 ? 'Yarın' : '2 Gün Sonra';
+      if (!wd || (wd.date && wd.date < today)) continue;
+      const dStr = wd.date ? formatTr(wd.date) : (i === 0 ? 'Bugün' : `${i} Gün Sonra`);
       if (Number(wd.tempMin) <= 3) {
         alerts.push({
           level: 'danger',
-          title: `❄️ ${dayLbl} Soğuk / Don Riski (${wd.tempMin}°C)`,
+          title: `❄️ Soğuk / Don Riski (${dStr}: ${wd.tempMin}°C)`,
           text: 'Kovanları açmayın, uçuş deliklerini daraltın, sıvı şurup vermeyin!'
         });
       }
       if (Number(wd.precipMm || 0) >= 5 || Number(wd.windMaxKmh || 0) >= 35) {
         alerts.push({
           level: 'amber',
-          title: `🌧️ ${dayLbl} Yağış / Rüzgar (${wd.precipMm || 0} mm · ${wd.windMaxKmh || 0} km/s)`,
+          title: `🌧️ Yağış / Kuvvetli Rüzgar Riski (${dStr}: ${wd.precipMm || 0} mm · ${wd.windMaxKmh || 0} km/s)`,
           text: 'Kovan kapaklarını kontrol edin, yağış öncesi bakım işlerini tamamlayın.'
         });
       }
       if (Number(wd.tempMax || 0) >= 34) {
         alerts.push({
           level: 'amber',
-          title: `☀️ ${dayLbl} Aşırı Sıcak (${wd.tempMax}°C)`,
+          title: `☀️ Aşırı Sıcak Riski (${dStr}: ${wd.tempMax}°C)`,
           text: 'Arılıkta gölgede su bulundurun, havalandırmayı açın.'
+        });
+      }
+    }
+    for (let i = 0; i <= Math.min(6, wdList.length - 1); i++) {
+      const wd = wdList[i];
+      if (!wd || (wd.date && wd.date < today)) continue;
+      const dStr = wd.date ? formatTr(wd.date) : `${i} Gün Sonra`;
+      const wCode = Number(wd.weatherCode || 0);
+      const events = [];
+      if (Number(wd.windMaxKmh || 0) >= 50) events.push(`Şiddetli Fırtına (${wd.windMaxKmh} km/s)`);
+      if (Number(wd.precipMm || 0) >= 20) events.push(`Kuvvetli Sağanak / Sel Riski (${wd.precipMm} mm)`);
+      if (snowCodes.has(wCode) || Number(wd.tempMin) <= -2) events.push(`Kar / Sert Don (${wd.tempMin}°C)`);
+      if (stormCodes.has(wCode)) events.push('Gök Gürültülü Fırtına / Dolu Riski');
+      if (Number(wd.tempMax || 0) >= 38) events.push(`Sıcak Hava Dalgası (${wd.tempMax}°C)`);
+      if (events.length > 0) {
+        alerts.push({
+          level: 'danger',
+          title: `🌪️ 1 Hafta İçinde Önemli Doğa Olayı (${dStr}): ${events.join(' · ')}`,
+          text: 'Önden tedbir alın: kovan kapaklarını sabitleyin, uçuş deliklerini koruyun.'
         });
       }
     }
@@ -686,6 +710,10 @@
       try { return JSON.parse(localStorage.getItem('aricilik_mob_alert_seen') || '{}'); } catch (_e) { return {}; }
     })();
     let seenChanged = false;
+    const activeSet = new Set(alerts.map((a) => a.title));
+    Object.keys(seenMap).forEach((k) => {
+      if (!activeSet.has(k)) { delete seenMap[k]; seenChanged = true; }
+    });
     const filtered7d = alerts.filter((a) => {
       if (!seenMap[a.title]) {
         seenMap[a.title] = today;
@@ -1286,15 +1314,18 @@
       <div class="m-card">
         <h3 style="margin:0 0 4px;">Bu Hafta Akım</h3>
         <div class="m-sub">Günlük hava tahmini ve çiçek durumuna göre tahmini nektar akışı</div>
-        <div class="m-wk-flow">
+        ${weekStrip.length === 0
+          ? '<div class="m-sub" style="margin-top:8px;">Hava tahmini bekleniyor. İnternet bağlantısıyla güncellenir.</div>'
+          : `<div class="m-wk-flow">
           ${weekStrip.map((w) => `
-            <div class="m-wk-pill ${w.isToday ? 'today' : ''}">
+            <div class="m-wk-pill ${w.isToday ? 'today' : ''}" title="${esc(w.hint || '')}">
               <span>${esc(w.dayShort)}</span>
               <span class="m-wki">${w.icon}</span>
               <span>${esc(w.label)}</span>
+              ${w.temp != null ? `<span style="font-size:10.5px; opacity:0.85;">${w.temp}°</span>` : ''}
             </div>
           `).join('')}
-        </div>
+        </div>`}
       </div>
 
       <div class="m-card">
@@ -1987,7 +2018,7 @@
         <div class="m-alert ${a.level === 'danger' ? 'danger' : ''}" data-swipe-alert="${esc(a.title)}" style="transition:transform 0.18s ease, opacity 0.18s ease;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
             <h4 style="margin:0;">${esc(a.title)}</h4>
-            <button type="button" class="m-btn m-btn-sm" data-dismiss-alert="${esc(a.title)}" style="padding:2px 7px; font-size:11px; min-height:24px; flex-shrink:0;">✓ Görüldü</button>
+            <button type="button" class="m-btn m-btn-sm m-btn-red" data-dismiss-alert="${esc(a.title)}" style="padding:2px 7px; font-size:11px; min-height:24px; flex-shrink:0;">🗑️ Sil</button>
           </div>
           <p style="margin-top:4px;">${esc(a.text)}</p>
         </div>
@@ -2941,9 +2972,9 @@
       ]);
       const fData = await fRes.json();
       const eData = eRes && eRes.ok ? await eRes.json().catch(() => null) : null;
-      const rawElev = (eData && Array.isArray(eData.elevation) && eData.elevation[0] != null)
-        ? eData.elevation[0]
-        : (fData && fData.elevation != null ? fData.elevation : null);
+      const rawElev = (fData && fData.elevation != null)
+        ? fData.elevation
+        : ((eData && Array.isArray(eData.elevation) && eData.elevation[0] != null) ? eData.elevation[0] : null);
       const elev = rawElev != null ? Math.round(Number(rawElev)) : null;
       if (fData && fData.current) {
         mState.mobWeather = {
@@ -3846,6 +3877,14 @@
       const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code&timezone=Europe%2FIstanbul&forecast_days=7`;
       const r = await fetch(u);
       const j = await r.json();
+      if (j && j.elevation != null && !Number.isNaN(Number(j.elevation)) && mState.data && mState.data.settings) {
+        const elev = Math.round(Number(j.elevation));
+        if (mState.data.settings.realAltitudeMeters !== elev) {
+          mState.data.settings.realAltitudeMeters = elev;
+          mState.data.settings.altitude = elev >= 1000 ? 'yuksek' : elev >= 400 ? 'orta' : 'alcak';
+          saveLocal();
+        }
+      }
       if (j && j.current) {
         const cm = FL.weatherCodeToMeta ? FL.weatherCodeToMeta(j.current.weather_code) : { desc: 'Açık', icon: '☀️' };
         mState.weatherCurrent = {

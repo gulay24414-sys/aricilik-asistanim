@@ -154,7 +154,7 @@ function createDefaultData() {
   const hive2SuperLayout = createFrameLayout(1, 7, 0, 0, 10); // 8 arılı çıta
 
   return {
-    version: 5,
+    version: 6,
     settings: {
       apiaryName: 'Benim Arılığım',
       beekeeperName: '',
@@ -167,12 +167,12 @@ function createDefaultData() {
       altitude: 'sahil',
       hiveFrameCapacity: 10,
       inspectionIntervalDays: 10,
-      theme: 'orange-honey',
+      theme: 'plain-cream',
       accentColor: 'default',
       beeDensity: 'normal',
       backdropScene: 'nature',
-      panelOpacity: 0.60,
-      panelBlur: 2,
+      panelOpacity: 0.95,
+      panelBlur: 12,
       textOpacity: 1.0,
       brandLogo: 'bee',
       tickerSpeedSec: 78,
@@ -431,13 +431,20 @@ function mergeWithDefaults(parsed) {
     if (mergedSettings.panelBlur == null) mergedSettings.panelBlur = 2;
     if (mergedSettings.backdropScene === 'honeycomb') mergedSettings.backdropScene = 'nature';
   }
+  if (Number(parsed.version || 0) < 6) {
+    // Göz dostu varsayılan görünüm (Sade Krem, %95 kart, 12px blur)
+    mergedSettings.theme = 'plain-cream';
+    mergedSettings.panelOpacity = 0.95;
+    mergedSettings.panelBlur = 12;
+    mergedSettings.customBgColor = '';
+  }
   if (!mergedSettings.city) mergedSettings.city = 'İstanbul';
   if (!mergedSettings.district) mergedSettings.district = 'Silivri';
 
   return {
     ...defaults,
     ...parsed,
-    version: 5,
+    version: 6,
     settings: mergedSettings,
     hives,
     dailyCareCompleted:
