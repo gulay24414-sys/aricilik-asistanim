@@ -277,7 +277,7 @@ async function testMobileApp() {
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
   assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.3'), 'Mobile home should display version v1.7.3');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.4'), 'Mobile home should display version v1.7.4');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
