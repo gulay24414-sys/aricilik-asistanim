@@ -4070,6 +4070,13 @@
 
   async function init() {
     if ('serviceWorker' in navigator) {
+      let swRefreshing = false;
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || swRefreshing) return;
+        swRefreshing = true;
+        window.location.reload();
+      });
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         if (reg && reg.update) reg.update().catch(() => {});
       }).catch(() => {});
