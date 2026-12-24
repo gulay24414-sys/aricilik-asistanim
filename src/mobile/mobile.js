@@ -3087,9 +3087,9 @@
       ]);
       const fData = await fRes.json();
       const eData = eRes && eRes.ok ? await eRes.json().catch(() => null) : null;
-      const rawElev = (fData && fData.elevation != null)
-        ? fData.elevation
-        : ((eData && Array.isArray(eData.elevation) && eData.elevation[0] != null) ? eData.elevation[0] : null);
+      const rawElev = (eData && Array.isArray(eData.elevation) && eData.elevation[0] != null)
+        ? eData.elevation[0]
+        : ((fData && fData.elevation != null) ? fData.elevation : null);
       const elev = rawElev != null ? Math.round(Number(rawElev)) : null;
       if (fData && fData.current) {
         mState.mobWeather = {
@@ -3102,7 +3102,8 @@
       const patch = {
         customLocationLabel: label,
         lat: Number(lat),
-        lon: Number(lon)
+        lon: Number(lon),
+        locationUpdatedAt: new Date().toISOString()
       };
       if (city) patch.city = city;
       if (district) patch.district = district;
@@ -3116,6 +3117,7 @@
       queueMutation('settingsPatch', patch);
       render();
       showToast(`Konum kaydedildi${elev != null ? ` (${elev} m rakım)` : ''}!`);
+      syncWithDesktop(true).catch(() => {});
       if (newLocKey !== prevLocKey) {
         researchMobFloraWithAi(true).catch(() => {});
       }
@@ -3993,13 +3995,11 @@
       const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code&timezone=Europe%2FIstanbul&forecast_days=7`;
       const r = await fetch(u);
       const j = await r.json();
-      if (j && j.elevation != null && !Number.isNaN(Number(j.elevation)) && mState.data && mState.data.settings) {
+      if (j && j.elevation != null && !Number.isNaN(Number(j.elevation)) && mState.data && mState.data.settings && mState.data.settings.realAltitudeMeters == null) {
         const elev = Math.round(Number(j.elevation));
-        if (mState.data.settings.realAltitudeMeters !== elev) {
-          mState.data.settings.realAltitudeMeters = elev;
-          mState.data.settings.altitude = elev >= 1000 ? 'yuksek' : elev >= 400 ? 'orta' : 'alcak';
-          saveLocal();
-        }
+        mState.data.settings.realAltitudeMeters = elev;
+        mState.data.settings.altitude = elev >= 1000 ? 'yuksek' : elev >= 400 ? 'orta' : 'alcak';
+        saveLocal();
       }
       if (j && j.current) {
         const cm = FL.weatherCodeToMeta ? FL.weatherCodeToMeta(j.current.weather_code) : { desc: 'Açık', icon: '☀️' };

@@ -292,13 +292,22 @@ async function fetchWeatherForLocation({ city = 'İstanbul', district = 'Silivri
       `&hourly=temperature_2m,precipitation,wind_speed_10m,weather_code` +
       `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code` +
       `&timezone=Europe%2FIstanbul&forecast_days=7`;
+    const elevUrl = `https://api.open-meteo.com/v1/elevation?latitude=${encodeURIComponent(resolvedLat)}&longitude=${encodeURIComponent(resolvedLon)}`;
 
-    const data = await fetchJson(url, 8000);
+    const [data, elevData] = await Promise.all([
+      fetchJson(url, 8000),
+      fetchJson(elevUrl, 5000).catch(() => null)
+    ]);
+    const demElev = (elevData && Array.isArray(elevData.elevation) && elevData.elevation[0] != null)
+      ? Math.round(Number(elevData.elevation[0]))
+      : null;
     const cur = data.current || {};
     const codeMeta = weatherCodeToTr(cur.weather_code);
     const hasRain = Number(cur.precipitation || 0) > 0.1 || Number(cur.rain || 0) > 0.1 || codeMeta.rain === 'var';
     const windKmh = Math.round(Number(cur.wind_speed_10m || 0));
-    const elevation = data.elevation != null ? Math.round(Number(data.elevation)) : geoElevation;
+    const elevation = (demElev != null && !Number.isNaN(demElev))
+      ? demElev
+      : (data.elevation != null ? Math.round(Number(data.elevation)) : geoElevation);
 
     const daily = [];
     if (data.daily && Array.isArray(data.daily.time)) {

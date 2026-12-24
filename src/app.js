@@ -448,18 +448,83 @@
   }
 
   let _cloudPushTimer = null;
-  async function persistData() {
+  let _cloudPushPending = false;
+  let _cloudPullInFlight = false;
+  let _lastCloudUpdatedAt = '';
+
+  function isDesktopLocationChanged(prevS, nextS) {
+    const a = prevS || {};
+    const b = nextS || {};
+    return (
+      a.customLocationLabel !== b.customLocationLabel ||
+      a.city !== b.city ||
+      a.district !== b.district ||
+      Number(a.lat || 0) !== Number(b.lat || 0) ||
+      Number(a.lon || 0) !== Number(b.lon || 0) ||
+      a.realAltitudeMeters !== b.realAltitudeMeters ||
+      (a.locationUpdatedAt || '') !== (b.locationUpdatedAt || '')
+    );
+  }
+
+  async function saveLocalDesktopOnly() {
     if (window.apiaryBridge) {
       await window.apiaryBridge.saveData(state.data);
     } else {
       localStorage.setItem('aricilik_data', JSON.stringify(state.data));
     }
+  }
+
+  async function persistData() {
+    await saveLocalDesktopOnly();
     const cfg = getDesktopCloudCfg();
     if (CS.isConfigured && CS.isConfigured(cfg) && CS.pushToSupabase) {
+      _cloudPushPending = true;
       clearTimeout(_cloudPushTimer);
-      _cloudPushTimer = setTimeout(() => {
-        CS.pushToSupabase(cfg, state.data).catch(() => {});
+      _cloudPushTimer = setTimeout(async () => {
+        try {
+          const r = await CS.pushToSupabase(cfg, state.data);
+          if (r && r.ok && r.pushedAt) _lastCloudUpdatedAt = r.pushedAt;
+        } catch (_e) {
+        } finally {
+          _cloudPushPending = false;
+        }
       }, 600);
+    }
+  }
+
+  async function pullCloudSyncIfNewer({ silent = true } = {}) {
+    if (_cloudPushPending || _cloudPullInFlight) return false;
+    const cfg = getDesktopCloudCfg();
+    if (!CS.isConfigured || !CS.isConfigured(cfg) || !CS.pullFromSupabase) return false;
+    _cloudPullInFlight = true;
+    try {
+      const r = await CS.pullFromSupabase(cfg);
+      if (!r || !r.ok || r.empty || !r.data || typeof r.data !== 'object') return false;
+      if (_cloudPushPending) return false;
+      const remoteTs = r.updatedAt || '';
+      if (remoteTs && _lastCloudUpdatedAt && remoteTs <= _lastCloudUpdatedAt) return false;
+      if (remoteTs) _lastCloudUpdatedAt = remoteTs;
+
+      const prevS = (state.data && state.data.settings) || {};
+      const nextS = (r.data && r.data.settings) || {};
+      const locChanged = isDesktopLocationChanged(prevS, nextS);
+      const changed = JSON.stringify(state.data) !== JSON.stringify(r.data);
+      if (!changed) return false;
+
+      state.data = r.data;
+      await saveLocalDesktopOnly();
+      render();
+      if (locChanged) {
+        syncWeatherFromInternet(true);
+        showToast('☁️ Telefondan güncel konum senkronize edildi.');
+      } else if (!silent) {
+        showToast('☁️ Güncel veriler buluttan alındı!');
+      }
+      return true;
+    } catch (_e) {
+      return false;
+    } finally {
+      _cloudPullInFlight = false;
     }
   }
 
@@ -3409,6 +3474,7 @@
           s.customLocationLabel = extraPayload.customQuery
             ? String(extraPayload.customQuery).trim()
             : (res.resolvedName || [res.detectedDistrict, res.detectedCity].filter(Boolean).join(', '));
+          s.locationUpdatedAt = new Date().toISOString();
           state.selectedFloraZoneId = null;
         } else if (s.city) {
           const inferredReg = inferRegionFromCity(s.city);
@@ -6240,16 +6306,24 @@
       setTimeout(() => {
         triggerDesktopReminderNotifications();
         autoTranscribePendingVoiceNotes();
-      }, 1800);
+        pullCloudSyncIfNewer({ silent: true });
+      }, 1500);
+      if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('focus', () => {
+          pullCloudSyncIfNewer({ silent: true });
+        });
+      }
+      setInterval(() => {
+        if (typeof document === 'undefined' || !document.hidden) {
+          pullCloudSyncIfNewer({ silent: true });
+        }
+      }, 15000);
       if (window.apiaryBridge.onDataSynced) {
         window.apiaryBridge.onDataSynced(async (syncedData) => {
           if (syncedData && Array.isArray(syncedData.hives)) {
             const prevS = (state.data && state.data.settings) || {};
             const nextS = syncedData.settings || {};
-            const locChanged =
-              prevS.customLocationLabel !== nextS.customLocationLabel ||
-              prevS.city !== nextS.city ||
-              prevS.district !== nextS.district;
+            const locChanged = isDesktopLocationChanged(prevS, nextS);
             state.data = syncedData;
             render();
             showToast('Mobil cihazdan veriler senkronize edildi.');
