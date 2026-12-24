@@ -95,6 +95,7 @@
     else root.removeAttribute('data-mdark');
     if (pref.bigUi) root.setAttribute('data-mbig', '1');
     else root.removeAttribute('data-mbig');
+    updateDrawerThemeButton(dark);
 
     let customBg = pref.customBg || '';
     if (pref.mode === 'sync' && mState.data && mState.data.settings && mState.data.settings.customBgColor) {
@@ -122,6 +123,48 @@
     mState.themePref = next;
     localStorage.setItem(THEME_PREF_KEY, JSON.stringify(next));
     applyMobileTheme();
+  }
+
+  function updateDrawerThemeButton(isDark) {
+    const labelEl = document.getElementById('mDrawerThemeLabel');
+    const pillEl = document.getElementById('mDrawerThemePill');
+    if (labelEl) labelEl.textContent = isDark ? '☀️ Açık Temaya Geç' : '🌙 Koyu Temaya Geç';
+    if (pillEl) pillEl.textContent = isDark ? 'Koyu' : 'Açık';
+  }
+
+  function toggleDrawerDarkTheme() {
+    const pref = mState.themePref || loadThemePref();
+    const currentlyDark = document.documentElement.getAttribute('data-mdark') === '1';
+    const nextDark = !currentlyDark;
+    const mapped = (pref.mode === 'sync' && mState.data && mState.data.settings) ? mapDesktopTheme(mState.data.settings) : null;
+    const nextMode = pref.mode === 'sync' ? 'custom' : (pref.mode || 'custom');
+    saveThemePref({
+      ...pref,
+      mode: nextMode,
+      theme: pref.theme || (mapped && mapped.theme) || 'honey',
+      dark: nextDark
+    });
+    showToast(nextDark ? '🌙 Koyu tema aktif' : '☀️ Açık tema aktif');
+  }
+
+  function openMobDrawer() {
+    const drawer = document.getElementById('mDrawer');
+    const backdrop = document.getElementById('mDrawerBackdrop');
+    if (drawer) {
+      drawer.classList.add('open');
+      drawer.setAttribute('aria-hidden', 'false');
+    }
+    if (backdrop) backdrop.classList.add('open');
+  }
+
+  function closeMobDrawer() {
+    const drawer = document.getElementById('mDrawer');
+    const backdrop = document.getElementById('mDrawerBackdrop');
+    if (drawer) {
+      drawer.classList.remove('open');
+      drawer.setAttribute('aria-hidden', 'true');
+    }
+    if (backdrop) backdrop.classList.remove('open');
   }
 
   const mState = {
@@ -731,10 +774,13 @@
     const netEl = document.getElementById('mNetBadge');
     const qEl = document.getElementById('mQueueBadge');
     const nameEl = document.getElementById('mApiaryName');
+    const drawerTitleEl = document.getElementById('mDrawerTitle');
     const dotEl = document.getElementById('mAlertDot');
 
     if (nameEl && mState.data && mState.data.settings) {
-      nameEl.textContent = mState.data.settings.apiaryName || 'Arıcılık Asistanım';
+      const apiaryTitle = mState.data.settings.apiaryName || 'Arıcılık Asistanım';
+      nameEl.textContent = apiaryTitle;
+      if (drawerTitleEl) drawerTitleEl.textContent = apiaryTitle;
     }
     if (netEl) {
       netEl.textContent = navigator.onLine ? 'Çevrimiçi' : 'Çevrimdışı';
@@ -1792,9 +1838,9 @@
       ` : ''}
       <div class="m-card">
         <h3>🎙️ Sese Duyarlı Komutlar</h3>
-        <p class="m-sub">Alttaki "Komut" sekmesine dokunduğunuzda ses tanıma doğrudan başlar. Eldivenle çalışırken Türkçe komut verebilirsiniz:</p>
+        <p class="m-sub">Sağ üstteki mikrofon (🎙️) butonuna dokunduğunuzda ses tanıma doğrudan başlar. Eldivenle çalışırken Türkçe komut verebilirsiniz:</p>
         <div style="font-size:12.5px; color:var(--muted); margin:8px 0;">
-          Örnek komutlar: <strong>"Kovan 1 aç"</strong>, <strong>"Kovan 2 muayene"</strong>, <strong>"Takvim"</strong>, <strong>"Foto analiz"</strong>, <strong>"QR oku"</strong>, <strong>"Uyarılar"</strong>, <strong>"Notlar"</strong>, <strong>"Senkronize et"</strong>, <strong>"Not ekle ana arı görüldü"</strong>
+          Örnek komutlar: <strong>"Kovan 1 aç"</strong>, <strong>"Notları aç"</strong>, <strong>"Sesli not al"</strong>, <strong>"Takvimi aç"</strong>, <strong>"Çiçekleri göster"</strong>, <strong>"Analiz"</strong>, <strong>"Uyarılar"</strong>, <strong>"Ayarlar"</strong>, <strong>"Ana sayfa"</strong>
         </div>
         <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnRunVoiceCommand">
           ${mState.listening ? '🔴 Dinleniyor... Konuşun' : '🎙️ Sesli Komut Ver'}
@@ -2601,100 +2647,168 @@
     }
   }
 
+  function normalizeVoiceText(raw) {
+    const trLower = String(raw || '')
+      .toLocaleLowerCase('tr-TR')
+      .replace(/[.,!?;:'"()]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const folded = trLower
+      .replace(/ç/g, 'c')
+      .replace(/ğ/g, 'g')
+      .replace(/ı/g, 'i')
+      .replace(/ö/g, 'o')
+      .replace(/ş/g, 's')
+      .replace(/ü/g, 'u');
+    return { trLower, folded };
+  }
+
+  function hasAnyVoicePhrase(folded, phrases) {
+    return phrases.some((p) => folded.includes(p));
+  }
+
+  function openNotesScreenForWriting() {
+    navigateMobileTab('notes');
+    setTimeout(() => {
+      const titleInput = document.getElementById('mobWrittenNoteTitle');
+      const textInput = document.getElementById('mobWrittenNoteText');
+      if (titleInput && titleInput.focus) titleInput.focus();
+      else if (textInput && textInput.focus) textInput.focus();
+    }, 60);
+  }
+
+  function openVoiceNoteAndStartRecording() {
+    navigateMobileTab('notes');
+    setTimeout(() => {
+      const recBtn = document.getElementById('btnToggleAudioRec');
+      if (recBtn && recBtn.scrollIntoView) {
+        recBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (!mState.recording) toggleAudioRecording();
+    }, 180);
+  }
+
   function processVoiceCommand(text) {
-    const t = String(text || '').toLowerCase().trim();
+    const { trLower, folded } = normalizeVoiceText(text);
     mState.lastTranscript = text;
-    if (!t) {
+    if (!trLower) {
       showToast('Komut algılanamadı.');
       return;
     }
-    if (t.includes('qr')) {
-      mState.tab = 'qr';
-      render();
-      showToast('✅ Komut uygulandı: QR sekmesi açıldı');
+
+    // 1. Sesli notlar & ses kaydı başlatma (öncelikli özel eylem)
+    if (hasAnyVoicePhrase(folded, [
+      'sesli not',
+      'ses kayd',
+      'ses kaydet',
+      'sesimi kaydet',
+      'sesli kayit',
+      'sesli kayd'
+    ])) {
+      openVoiceNoteAndStartRecording();
+      showToast('✅ Sesli not ekranı açıldı, ses kaydı başlatılıyor...');
       return;
     }
-    if (t.includes('takvim')) {
-      mState.tab = 'calendar';
-      render();
-      showToast('✅ Komut uygulandı: Takvim açıldı');
-      return;
-    }
-    if (t.includes('foto') || t.includes('analiz') || t.includes('hastalık')) {
-      mState.tab = 'analyze';
-      render();
-      showToast('✅ Komut uygulandı: Foto Analiz açıldı');
-      return;
-    }
-    if (t.includes('konum') || t.includes('hava')) {
-      mState.tab = 'location';
-      render();
-      showToast('✅ Komut uygulandı: Konum & Hava açıldı');
-      return;
-    }
-    if (t.includes('notlar')) {
-      mState.tab = 'notes';
-      render();
-      showToast('✅ Komut uygulandı: Notlar açıldı');
-      return;
-    }
-    if (t.includes('uyarı') || t.includes('hatırlat')) {
-      mState.tab = 'alerts';
-      render();
-      showToast('✅ Komut uygulandı: Uyarılar açıldı');
-      return;
-    }
-    if (t.includes('senkron') || t.includes('eşitle')) {
-      syncWithDesktop(false);
-      showToast('✅ Komut uygulandı: Senkronizasyon başlatıldı');
-      return;
-    }
-    if (t.startsWith('not ') || t.includes('not ekle')) {
-      const cleanNote = text.replace(/not ekle/i, '').trim();
-      const targetHive = mState.selectedHiveId || (mState.data.hives[0] && mState.data.hives[0].id) || '';
-      if (cleanNote) {
+
+    // 2. Yazılı notlar / not yaz / not ekle
+    const isNotesNavigation = hasAnyVoicePhrase(folded, [
+      'notlar',
+      'notlari',
+      'not defteri',
+      'yazili not',
+      'not yaz',
+      'not ekle',
+      'not al'
+    ]) || trLower.startsWith('not ');
+    if (isNotesNavigation) {
+      const navFillerRe = /^(notlar[a-zçğıöşü]*|not|yazılı|yazili|ekle|yaz|al|defteri[a-zçğıöşü]*|kısmı[a-zçğıöşü]*|kismi[a-zçğıöşü]*|bölümü[a-zçğıöşü]*|bolumu[a-zçğıöşü]*|ekranı[a-zçğıöşü]*|ekrani[a-zçğıöşü]*|sekmesi[a-zçğıöşü]*|sekmesi|sayfası[a-zçğıöşü]*|sayfasi[a-zçğıöşü]*|aç|ac|açar|acar|mısın|misin|göster|goster|git|lütfen|lutfen)$/i;
+      const bodyWords = String(text || '')
+        .replace(/[.,!?;:'"()]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter((w) => w && !navFillerRe.test(w.toLocaleLowerCase('tr-TR')));
+      const cleanNote = bodyWords.join(' ').trim();
+      if (cleanNote && (trLower.startsWith('not ') || folded.includes('not ekle') || folded.includes('not yaz')) && !hasAnyVoicePhrase(folded, ['notlar', 'notlari', 'kismini', 'bolumu', 'ekrani', 'sekmesi', 'sayfasi', 'defteri'])) {
+        const targetHive = mState.selectedHiveId || (mState.data.hives[0] && mState.data.hives[0].id) || '';
         if (!Array.isArray(mState.data.voiceNotes)) mState.data.voiceNotes = [];
         const item = { id: `voice-${Date.now()}`, hiveId: targetHive, createdAt: new Date().toISOString(), transcript: cleanNote, audioDataUrl: '' };
         mState.data.voiceNotes.unshift(item);
         queueMutation('voiceNotes', item);
         if (!Array.isArray(mState.data.generalNotes)) mState.data.generalNotes = [];
-        const gn = { id: `gn-${Date.now()}`, date: todayIso(), category: 'Sesli Not', title: 'Sesli Komut Notu', text: cleanNote };
+        const gn = { id: `gn-${Date.now()}`, date: todayIso(), category: 'Sesli Not', title: 'Sesli Komut Notu', body: cleanNote, text: cleanNote };
         mState.data.generalNotes.unshift(gn);
         queueMutation('generalNotes', gn);
         saveLocal();
-        render();
+        navigateMobileTab('notes');
         showToast('✅ Sesli metin notu eklendi!');
         return;
       }
+      openNotesScreenForWriting();
+      showToast('✅ Komut uygulandı: Not yazma ekranı açıldı');
+      return;
     }
-    const numMatch = t.match(/(\d+)/);
-    if (numMatch) {
+
+    // 3. QR & Senkronizasyon
+    if (hasAnyVoicePhrase(folded, ['qr', 'karekod', 'barkod'])) {
+      navigateMobileTab('qr');
+      showToast('✅ Komut uygulandı: QR sekmesi açıldı');
+      return;
+    }
+    if (hasAnyVoicePhrase(folded, ['senkron', 'esitle'])) {
+      syncWithDesktop(false);
+      showToast('✅ Komut uygulandı: Senkronizasyon başlatıldı');
+      return;
+    }
+
+    // 4. Numaralı kovan seçimi (ör. "Kovan 1 aç", "2. kovan muayene")
+    const numMatch = folded.match(/(\d+)/);
+    if (numMatch && (folded.includes('kovan') || /\d+\s*(numara|nolu|inci|uncu|nci|ncu|ac|muayene)/.test(folded) || /^\d+$/.test(folded))) {
       const idx = Number(numMatch[1]) - 1;
-      const hive = (mState.data.hives || [])[idx] || (mState.data.hives || []).find((h) => h.name.toLowerCase().includes(numMatch[1]));
+      const hive = (mState.data.hives || [])[idx] || (mState.data.hives || []).find((h) => h.name.toLocaleLowerCase('tr-TR').includes(numMatch[1]));
       if (hive) {
-        mState.tab = 'hives';
-        mState.selectedHiveId = hive.id;
-        render();
-        if (t.includes('muayene')) openMobInspectionModal(hive.id);
+        navigateMobileTab('hives', hive.id);
+        if (folded.includes('muayene')) openMobInspectionModal(hive.id);
         showToast(`✅ Komut uygulandı: ${hive.name}`);
         return;
       }
     }
-    if (t.includes('kovan')) {
-      mState.tab = 'hives';
-      mState.selectedHiveId = null;
-      render();
-      showToast('✅ Komut uygulandı: Kovanlar açıldı');
+
+    // 5. Tüm sekmeler için esnek Türkçe doğal konuşma eşleştirmesi
+    const tabRoutes = [
+      { tab: 'calendar', label: 'Takvim', keys: ['takvim', 'ajanda', 'etkinlik', 'program'] },
+      { tab: 'analyze', label: 'Foto Analiz', keys: ['analiz', 'foto', 'hastalik', 'teshis', 'varroa', 'yapay zeka'] },
+      { tab: 'alerts', label: 'Uyarılar', keys: ['uyari', 'hatirlat', 'bildirim', 'alarm'] },
+      { tab: 'flora', label: 'Çiçekler', keys: ['cicek', 'flora', 'nektar', 'polen', 'mera', 'bitki'] },
+      { tab: 'settings', label: 'Ayarlar', keys: ['ayar', 'secenek', 'tercih', 'tema', 'profil'] },
+      { tab: 'location', label: 'Konum & Hava', keys: ['konum', 'hava', 'harita'] },
+      { tab: 'hives', label: 'Kovanlar', keys: ['kovan'] }
+    ];
+    for (const route of tabRoutes) {
+      if (hasAnyVoicePhrase(folded, route.keys)) {
+        navigateMobileTab(route.tab);
+        showToast(`✅ Komut uygulandı: ${route.label} açıldı`);
+        return;
+      }
+    }
+
+    // Ana sayfa (ana arı ile karışmaması için özel kontrol)
+    if (
+      hasAnyVoicePhrase(folded, ['ana sayfa', 'anasayfa', 'ana ekran', 'ana sekme', 'baslangic', 'ozet', 'genel bakis']) ||
+      (!folded.includes('ana ari') && /\bana(ya|yi|da)?\b/.test(folded))
+    ) {
+      navigateMobileTab('home');
+      showToast('✅ Komut uygulandı: Ana Sayfa açıldı');
       return;
     }
+
     render();
-    showToast(`❓ Anlaşılamadı ("${text.slice(0, 30)}"). Örn: "Kovan 1 aç", "Takvim", "Not ekle ..."`);
+    showToast(`❓ Anlaşılamadı ("${text.slice(0, 30)}"). Örn: "Kovan 1 aç", "Notları aç", "Ses kaydı başlat"`);
   }
 
   function startVoiceCommand() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      const typed = prompt('Bu tarayıcıda ses tanıma desteklenmiyor. Komutunuzu yazın (ör. "Kovan 1 aç"):');
+      const typed = prompt('Bu tarayıcıda ses tanıma desteklenmiyor. Komutunuzu yazın (ör. "Kovan 1 aç", "Notları aç"):');
       if (typed) processVoiceCommand(typed);
       return;
     }
@@ -2706,6 +2820,7 @@
     document.getElementById('btnTopVoice').classList.add('listening');
     rec.onresult = (ev) => {
       const spoken = ev.results[0][0].transcript;
+      try { rec.stop(); } catch (_e) {}
       processVoiceCommand(spoken);
     };
     rec.onerror = () => { showToast('Ses anlaşılamadı, tekrar deneyin.'); };
@@ -3733,6 +3848,7 @@
 
   function navigateMobileTab(nextTab, nextHiveId = null) {
     stopQrCamera();
+    closeMobDrawer();
     const hiveId = nextTab === 'hives' ? (nextHiveId || null) : null;
     const top = mState.navStack[mState.navStack.length - 1];
     if (!top || top.tab !== nextTab || top.hiveId !== hiveId) {
@@ -4072,6 +4188,15 @@
         navigateMobileTab(b.getAttribute('data-mtab'));
       };
     });
+
+    const btnMobMenu = document.getElementById('btnMobMenu');
+    if (btnMobMenu) btnMobMenu.onclick = openMobDrawer;
+    const btnMobDrawerClose = document.getElementById('btnMobDrawerClose');
+    if (btnMobDrawerClose) btnMobDrawerClose.onclick = closeMobDrawer;
+    const mDrawerBackdrop = document.getElementById('mDrawerBackdrop');
+    if (mDrawerBackdrop) mDrawerBackdrop.onclick = closeMobDrawer;
+    const btnDrawerThemeToggle = document.getElementById('btnDrawerThemeToggle');
+    if (btnDrawerThemeToggle) btnDrawerThemeToggle.onclick = toggleDrawerDarkTheme;
 
     document.getElementById('mModalClose').onclick = closeModal;
     document.getElementById('mModalBackdrop').onclick = (e) => {

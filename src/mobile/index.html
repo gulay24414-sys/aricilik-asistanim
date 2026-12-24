@@ -22,6 +22,7 @@
   <div class="m-shell">
     <header class="m-header">
       <div class="m-brand">
+        <button type="button" class="m-icon-btn m-menu-btn" id="btnMobMenu" title="Menü" aria-label="Menüyü Aç">☰</button>
         <span class="m-logo">🐝</span>
         <div>
           <h1 id="mApiaryName">Arıcılık Asistanım</h1>
@@ -40,18 +41,37 @@
     </header>
 
     <main class="m-content" id="mContent"><div class="m-card"><p style="margin:0;">🐝 Arıcılık Asistanım yükleniyor...</p></div></main>
-
-    <nav class="m-tabbar">
-      <button type="button" class="m-tab active" data-mtab="home"><span>🏠</span><small>Ana</small></button>
-      <button type="button" class="m-tab" data-mtab="flora"><span>🌸</span><small>Çiçekler</small></button>
-      <button type="button" class="m-tab" data-mtab="hives"><span>🪵</span><small>Kovan</small></button>
-      <button type="button" class="m-tab" data-mtab="calendar"><span>📅</span><small>Takvim</small></button>
-      <button type="button" class="m-tab" data-mtab="analyze"><span>🩺</span><small>Analiz</small></button>
-      <button type="button" class="m-tab" data-mtab="alerts"><span>🔔</span><small>Uyarı</small><em class="m-dot" id="mAlertDot" style="display:none;">0</em></button>
-      <button type="button" class="m-tab" data-mtab="notes"><span>📝</span><small>Notlar</small></button>
-      <button type="button" class="m-tab" data-mtab="settings"><span>⚙️</span><small>Ayar</small></button>
-    </nav>
   </div>
+
+  <div class="m-drawer-backdrop" id="mDrawerBackdrop"></div>
+  <aside class="m-drawer" id="mDrawer" aria-hidden="true">
+    <div class="m-drawer-head">
+      <div class="m-drawer-brand">
+        <span class="m-logo m-drawer-logo">🐝</span>
+        <div>
+          <strong id="mDrawerTitle">Arıcılık Asistanım</strong>
+          <small>Mobil Menü</small>
+        </div>
+      </div>
+      <button type="button" class="m-drawer-close" id="btnMobDrawerClose" title="Menüyü Kapat" aria-label="Menüyü Kapat">✕</button>
+    </div>
+    <nav class="m-drawer-nav" aria-label="Ana Menü">
+      <button type="button" class="m-drawer-item active" data-mtab="home"><span class="m-drawer-ico">🏠</span><span>Ana Sayfa</span></button>
+      <button type="button" class="m-drawer-item" data-mtab="flora"><span class="m-drawer-ico">🌸</span><span>Çiçekler</span></button>
+      <button type="button" class="m-drawer-item" data-mtab="hives"><span class="m-drawer-ico">🪵</span><span>Kovanlar</span></button>
+      <button type="button" class="m-drawer-item" data-mtab="calendar"><span class="m-drawer-ico">📅</span><span>Takvim</span></button>
+      <button type="button" class="m-drawer-item" data-mtab="analyze"><span class="m-drawer-ico">🩺</span><span>Analiz</span></button>
+      <button type="button" class="m-drawer-item" data-mtab="alerts"><span class="m-drawer-ico">🔔</span><span>Uyarılar</span><em class="m-drawer-badge" id="mAlertDot" style="display:none;">0</em></button>
+      <button type="button" class="m-drawer-item" data-mtab="notes"><span class="m-drawer-ico">📝</span><span>Notlar</span></button>
+      <button type="button" class="m-drawer-item" data-mtab="settings"><span class="m-drawer-ico">⚙️</span><span>Ayarlar</span></button>
+    </nav>
+    <div class="m-drawer-footer">
+      <button type="button" class="m-drawer-theme-btn" id="btnDrawerThemeToggle">
+        <span class="m-drawer-theme-label" id="mDrawerThemeLabel">🌙 Koyu Tema</span>
+        <span class="m-drawer-theme-pill" id="mDrawerThemePill">Açık</span>
+      </button>
+    </div>
+  </aside>
 
   <div class="m-modal-backdrop" id="mModalBackdrop">
     <div class="m-modal">

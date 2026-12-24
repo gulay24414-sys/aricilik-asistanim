@@ -292,6 +292,17 @@ async function testMobileApp() {
   assert.ok(mobRaw.indexOf('function playAlertBeep(') < initIdx, 'playAlertBeep must be defined outside init()');
   assert.ok(mobRaw.indexOf('async function fetchMobileWeatherForAlerts(') < initIdx, 'fetchMobileWeatherForAlerts must be defined outside init()');
   assert.ok(sandbox.ARICILIK_CLOUD_SYNC.VAPID_PUBLIC_KEY && sandbox.ARICILIK_CLOUD_SYNC.VAPID_PUBLIC_KEY.length > 60, 'cloudSync must export VAPID_PUBLIC_KEY');
+  const mobHtml = fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'index.html'), 'utf8');
+  assert.ok(!mobHtml.includes('class="m-tabbar"'), 'Mobile index.html must not contain bottom m-tabbar');
+  assert.ok(mobHtml.includes('id="btnMobMenu"'), 'Mobile index.html must contain hamburger menu button');
+  assert.ok(mobHtml.includes('id="mDrawer"'), 'Mobile index.html must contain left sidebar drawer');
+  assert.ok(mobHtml.includes('id="btnDrawerThemeToggle"'), 'Mobile drawer must contain light/dark theme toggle button');
+  for (const tabName of ['home', 'flora', 'hives', 'calendar', 'analyze', 'alerts', 'notes', 'settings']) {
+    assert.ok(mobHtml.includes(`data-mtab="${tabName}"`), `Mobile drawer must include tab ${tabName}`);
+  }
+  assert.ok(mobRaw.includes('openVoiceNoteAndStartRecording'), 'mobile.js must support voice note recording command');
+  assert.ok(mobRaw.includes('openNotesScreenForWriting'), 'mobile.js must support opening notes writing screen');
+  assert.ok(mobRaw.includes('toggleDrawerDarkTheme'), 'mobile.js must support drawer theme toggle');
   console.log('PASS mobile app init & render');
 }
 
