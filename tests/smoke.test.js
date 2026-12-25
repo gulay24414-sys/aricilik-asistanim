@@ -312,7 +312,7 @@ async function testMobileApp() {
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
   assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.9'), 'Mobile home should display version v1.7.9');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.10'), 'Mobile home should display version v1.7.10');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
@@ -341,7 +341,7 @@ async function testMobileApp() {
   assert.ok(!mobRaw.includes('Nisan (Silivri/Marmara)'), 'mobile.js calendar guide must not hardcode Silivri/Marmara');
   assert.ok(mobRaw.includes('getMobAdjustedPlanIndex') && mobRaw.includes('getMonthFloraItems'), 'mobile.js calendar must use dynamic region/altitude and floraEngine');
   assert.ok(mobRaw.includes('data-saha-action') && mobRaw.includes('data-read-alert') && mobRaw.includes('data-delete-alert'), 'mobile.js must include Saha Modu and separate read/delete alert buttons');
-  assert.ok(mobRaw.includes('btnMobWxAutoLoc') && mobRaw.includes('data-open-bee-info') && mobRaw.includes('mobSetBigUiChk') && mobRaw.includes('mobSetVibrateOnlyChk'), 'mobile.js must include weather loc button, bee info modal, field mode and vibrate-only settings');
+  assert.ok(mobRaw.includes('btnMobWxAutoLoc') && !mobRaw.includes('data-open-bee-info') && mobRaw.includes('mobSetBigUiChk') && mobRaw.includes('mobBigFontSizeRange') && mobRaw.includes('mobCustomCardPicker') && mobRaw.includes('mobSetVibrateOnlyChk'), 'mobile.js must include weather loc button, inline bee reason, field mode with manual font size, card color and vibrate-only settings');
   assert.ok(!mobRaw.includes('YAV=Yavrulu'), 'mobile.js must not show cluttered frame type legend above frames');
   const cssRaw = fs.readFileSync(path.join(rootDir, 'src', 'styles.css'), 'utf8');
   assert.ok(cssRaw.includes('linear 3;') && cssRaw.includes('.news-ticker-bar.has-alerts.ticker-visible'), 'Desktop ticker must be hidden by default and run 3 turns on critical alerts');

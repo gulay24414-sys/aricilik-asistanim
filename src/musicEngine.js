@@ -1,34 +1,13 @@
 (function () {
   const TRACKS = [
     { id: 'classical-canon', name: '🎻 Pachelbel — Re Majör Kanon (Tam Eser)', desc: 'Tam çok bölümlü Re Majör Kanon — tema, 8lik, 16lık ve yaylı varyasyonları' },
-    { id: 'classical-moonlight', name: '🌙 Beethoven — Ay Işığı Sonatı (Tam Bölüm)', desc: 'Tam gelişimli C# minör arpejler ve ana tema melodisi' },
-    { id: 'classical-clairdelune', name: '✨ Debussy — Clair de Lune (Tam Eser)', desc: 'Giriş, ana tema ve arpejli orta bölüm dahil tam düzenleme' },
-    { id: 'classical-jesu', name: '🎼 J.S. Bach — Jesu, Joy of Man\'s Desiring', desc: 'Akıcı üçlemeli yaylılar ve huzurlu barok koral melodisi' },
-    { id: 'classical-bach', name: '🎹 J.S. Bach — Do Majör Prelüd (Tam Eser)', desc: 'BWV 846 — Baştan sona tam akor ilerleyişi ve kadans' },
-    { id: 'classical-air', name: '🎻 J.S. Bach — Air on the G String (Tam)', desc: 'Re Majör orkestral süitten tam yaylı ve çello aryası' },
-    { id: 'classical-gymnopedie', name: '🎹 Erik Satie — Gymnopédie No. 1 (Tam)', desc: 'A ve B bölümleriyle tam sakin piyano valsi' },
-    { id: 'classical-gnossienne', name: '🕯️ Erik Satie — Gnossienne No. 1 (Tam)', desc: 'Tam gelişimli meditatif piyano düzenlemesi' },
-    { id: 'classical-chopin', name: '🌃 Chopin — Noktürn Op. 9 No. 2 (Tam)', desc: 'Ana tema, süslemeli tekrar ve romantik final bölümü' },
-    { id: 'classical-raindrop', name: '🌧️ Chopin — Yağmur Damlası Prelüdü (Tam)', desc: 'Aydınlık Db majör ve dramatik C# minör orta bölümüyle' },
-    { id: 'classical-vivaldi', name: '🌸 Vivaldi — İlkbahar (Tam Tema)', desc: 'Keman ve yaylılarla neşeli barok konçerto bölümleri' },
-    { id: 'classical-largo', name: '❄️ Vivaldi — Kış Largo (Tam)', desc: 'Pizzicato yağmur eşliğinde tam keman solosu' },
-    { id: 'classical-mozart', name: '☀️ Mozart — Küçük Bir Gece Müziği (Tam)', desc: 'Ana tema, köprü ve ikinci temasıyla tam serenat' },
-    { id: 'classical-elise', name: '🍂 Beethoven — Für Elise (Tam Rondo)', desc: 'A-B-A-C-A bölümleriyle tam piyano düzenlemesi' },
-    { id: 'classical-swan', name: '🦢 Saint-Saëns — Kuğu (Le Cygne Tam)', desc: 'Arp dalgaları üzerinde tam çello solosu' },
-    { id: 'classical-schubert', name: '🕊️ Schubert — Ave Maria (Tam)', desc: 'Tam arp eşliği ve yaylı melodisi' },
-    { id: 'classical-brahms', name: '🌟 Brahms — Ninni (Tam)', desc: 'İki kıtalık tam sakin piyano ve arp ninnisi' },
-    { id: 'classical-handel', name: '👑 Handel — Su Müziği (Air in F)', desc: 'Saray yaylılarıyla görkemli ve huzurlu barok eser' },
-    { id: 'classical-albinoni', name: '🎻 Albinoni — Sol Minör Adagio', desc: 'Derin çello basları üzerinde dokunaklı yaylı melodisi' },
     { id: 'snowglobe-castle', name: '🔮 Kar Küresi — Castle In The Sky', desc: 'Müzik kutusu (Kar Küresi) tınısıyla tam Carrying You melodisi' },
     { id: 'snowglobe-wedding', name: '🔮 Kar Küresi — Wedding Of Love', desc: 'Müzik kutusu (Kar Küresi) tınısıyla Mariage d\'Amour tam aranjmanı' },
     { id: 'snowglobe-river', name: '🔮 Kar Küresi — River Flows In You', desc: 'Müzik kutusu tınısıyla Yiruma — River Flows In You melodisi' },
     { id: 'snowglobe-kissrain', name: '🔮 Kar Küresi — Kiss The Rain', desc: 'Müzik kutusu tınısıyla Yiruma — Kiss The Rain melodisi' },
     { id: 'snowglobe-lovestory', name: '🔮 Kar Küresi — Love Story', desc: 'Müzik kutusu tınısıyla klasik Love Story nostaljisi' },
     { id: 'snowglobe-amour', name: '🔮 Kar Küresi — A Comme Amour', desc: 'Müzik kutusu tınısıyla Richard Clayderman — A Comme Amour' },
-    { id: 'snowglobe-edelweiss', name: '🔮 Kar Küresi — Edelweiss', desc: 'Müzik kutusu tınısıyla sakin Edelweiss valsi' },
-    { id: 'apiary-morning', name: '🐝 Arılık Sabahı & Kuşlar (Doğa)', desc: 'Sabah esintisi ve gerçekçi kuş cıvıltıları' },
-    { id: 'stream-rain', name: '💧 Dere & Yağmur Huzuru (Doğa)', desc: 'Akarsu şırıltısı ve yumuşak yağmur sesi' },
-    { id: 'night-crickets', name: '🦗 Gece Cırcırları (Doğa)', desc: 'Gece doğasında sakin cırcır böceği korosu' }
+    { id: 'snowglobe-edelweiss', name: '🔮 Kar Küresi — Edelweiss', desc: 'Müzik kutusu tınısıyla sakin Edelweiss valsi' }
   ];
 
   let ctx = null;

@@ -824,6 +824,19 @@
             </label>
             <button type="button" class="btn btn-sm" id="${prefix}ClearSolidBg">🔄 Fotoğraflı Temaya Dön</button>
           </div>`)}
+        ${acc('🪪 Sabit Çerçeve / Kart Rengi', s.customCardColor ? `<span class="queen-dot" style="background:${esc(s.customCardColor)}; border:1px solid #64748b;"></span>` : '', `
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            ${solidColors.map((c) => `
+              <button type="button" class="btn btn-sm ${s.customCardColor === c.hex ? 'btn-primary' : ''}" data-${prefix}-cardbg="${c.hex}">
+                <span class="queen-dot" style="background:${c.hex}; border:1px solid #64748b;"></span>${c.name}
+              </button>
+            `).join('')}
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; margin-left:4px;">
+              <span>Çerçeve Rengi:</span>
+              <input type="color" id="${prefix}CustomCardPicker" value="${esc(s.customCardColor || '#fffaf2')}" style="width:36px; height:28px; padding:0; border:1px solid var(--border); border-radius:6px; cursor:pointer;" />
+            </label>
+            <button type="button" class="btn btn-sm" id="${prefix}ClearCardBg">🔄 Varsayılan Çerçeve</button>
+          </div>`)}
         ${acc(`🏞️ Arka Plan Sahneleri - ${scenes.length} Seçenek`, '', `
           <div class="theme-grid">
             ${scenes.map((sc) => `

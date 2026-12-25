@@ -75,8 +75,11 @@
   --input-bg: #0f172a;
 }
 
-:root[data-mbig="1"] body { font-size: 17px; }
-:root[data-mbig="1"] .m-btn { min-height: 46px; font-size: 15px; }
+:root[data-mbig="1"] body { font-size: var(--mob-big-font-size, 17px); }
+:root[data-mbig="1"] .m-card h3 { font-size: calc(var(--mob-big-font-size, 17px) + 1px); }
+:root[data-mbig="1"] .m-sub,
+:root[data-mbig="1"] .m-todo-row { font-size: calc(var(--mob-big-font-size, 17px) - 2px); }
+:root[data-mbig="1"] .m-btn { min-height: 46px; font-size: calc(var(--mob-big-font-size, 17px) - 1px); }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
@@ -153,7 +156,10 @@ html, body {
   padding: 14px 12px calc(24px + env(safe-area-inset-bottom));
 }
 .m-content.m-home-bg {
-  background: url('./newyear.jpg') 72% center / cover no-repeat;
+  background:
+    url('./newyear.jpg') center center / contain no-repeat,
+    linear-gradient(180deg, rgba(15, 23, 42, 0.55), rgba(15, 23, 42, 0.35)),
+    url('./newyear.jpg') center center / cover no-repeat;
 }
 .m-ptr-pill {
   display: none;
@@ -647,7 +653,14 @@ video#qrVideo {
 .m-status-tile.ok .m-st-val { color: #15803d; }
 .m-status-tile.amber .m-st-val { color: #b45309; }
 .m-status-tile.danger .m-st-val { color: #b91c1c; }
-.m-status-tile .m-st-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.25; }
+.m-status-tile .m-st-sub {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 4px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 
 .m-todo-row {
   display: flex;

@@ -1147,6 +1147,8 @@
               <button type="button" class="btn btn-sm" id="btnCloudPull">⬇️ Buluttan Al</button>
             </div>
           </div>
+            </div>
+          </div>
         </div>
       </div>
 

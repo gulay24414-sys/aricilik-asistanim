@@ -349,6 +349,15 @@
       root.style.removeProperty('--custom-bg-color');
       document.body.classList.remove('has-custom-bg');
     }
+    if (s.customCardColor && /^#[0-9a-f]{6}$/i.test(s.customCardColor.trim())) {
+      const hex = s.customCardColor.trim().slice(1);
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      root.style.setProperty('--surface-rgb', `${r}, ${g}, ${b}`);
+    } else {
+      root.style.removeProperty('--surface-rgb');
+    }
 
     if (S && typeof S.renderSceneBackdrop === 'function') {
       S.renderSceneBackdrop(sceneId, { phase, themeId: theme, beeDensity: bees, speedMult });
@@ -511,12 +520,22 @@
       if (!r || !r.ok || r.empty || !r.data || typeof r.data !== 'object') return false;
       if (_cloudPushPending) return false;
       const remoteTs = r.updatedAt || '';
-      if (remoteTs && _lastCloudUpdatedAt && remoteTs <= _lastCloudUpdatedAt) return false;
-      if (remoteTs) _lastCloudUpdatedAt = remoteTs;
-
       const prevS = (state.data && state.data.settings) || {};
       const nextS = (r.data && r.data.settings) || {};
       const locChanged = isDesktopLocationChanged(prevS, nextS);
+      const remoteLocNewer = Boolean(
+        nextS.locationUpdatedAt &&
+        (!prevS.locationUpdatedAt || Date.parse(nextS.locationUpdatedAt) > Date.parse(prevS.locationUpdatedAt))
+      );
+      if (!remoteLocNewer && remoteTs && _lastCloudUpdatedAt) {
+        const rMs = Date.parse(remoteTs);
+        const lMs = Date.parse(_lastCloudUpdatedAt);
+        if (!Number.isNaN(rMs) && !Number.isNaN(lMs) ? rMs <= lMs : remoteTs <= _lastCloudUpdatedAt) {
+          return false;
+        }
+      }
+      if (remoteTs) _lastCloudUpdatedAt = remoteTs;
+
       const changed = JSON.stringify(state.data) !== JSON.stringify(r.data);
       if (!changed) return false;
 
@@ -2247,6 +2266,38 @@
     if (clrSolidBtn) {
       clrSolidBtn.onclick = async () => {
         state.data.settings.customBgColor = '';
+        applyTheme();
+        await persistData();
+        render();
+        if (onNeedReopen) onNeedReopen();
+      };
+    }
+
+    document.querySelectorAll(`[data-${prefix}-cardbg]`).forEach((btn) => {
+      btn.onclick = async () => {
+        state.data.settings.customCardColor = btn.getAttribute(`data-${prefix}-cardbg`) || '';
+        applyTheme();
+        await persistData();
+        render();
+        if (onNeedReopen) onNeedReopen();
+      };
+    });
+    const customCardPicker = document.getElementById(`${prefix}CustomCardPicker`);
+    if (customCardPicker) {
+      customCardPicker.oninput = (e) => {
+        state.data.settings.customCardColor = e.target.value;
+        applyTheme();
+      };
+      customCardPicker.onchange = async () => {
+        await persistData();
+        render();
+        if (onNeedReopen) onNeedReopen();
+      };
+    }
+    const clrCardBtn = document.getElementById(`${prefix}ClearCardBg`);
+    if (clrCardBtn) {
+      clrCardBtn.onclick = async () => {
+        state.data.settings.customCardColor = '';
         applyTheme();
         await persistData();
         render();
@@ -6364,10 +6415,13 @@
           pullCloudSyncIfNewer({ silent: true });
         });
       }
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) pullCloudSyncIfNewer({ silent: true });
+        });
+      }
       setInterval(() => {
-        if (typeof document === 'undefined' || !document.hidden) {
-          pullCloudSyncIfNewer({ silent: true });
-        }
+        pullCloudSyncIfNewer({ silent: true });
       }, 15000);
       if (window.apiaryBridge.onDataSynced) {
         window.apiaryBridge.onDataSynced(async (syncedData) => {
@@ -6379,6 +6433,12 @@
             render();
             showToast('Mobil cihazdan veriler senkronize edildi.');
             if (locChanged) syncWeatherFromInternet(true);
+            const cfg = getDesktopCloudCfg();
+            if (CS.isConfigured && CS.isConfigured(cfg) && CS.pushToSupabase) {
+              CS.pushToSupabase(cfg, state.data).then((pr) => {
+                if (pr && pr.ok && pr.pushedAt) _lastCloudUpdatedAt = pr.pushedAt;
+              }).catch(() => {});
+            }
             await autoTranscribePendingVoiceNotes();
             triggerDesktopReminderNotifications();
           }

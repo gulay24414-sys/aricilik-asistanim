@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.9';
+  const MOBILE_VERSION = '1.7.10';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -93,8 +93,14 @@
     else root.setAttribute('data-mtheme', theme);
     if (dark) root.setAttribute('data-mdark', '1');
     else root.removeAttribute('data-mdark');
-    if (pref.bigUi) root.setAttribute('data-mbig', '1');
-    else root.removeAttribute('data-mbig');
+    if (pref.bigUi) {
+      root.setAttribute('data-mbig', '1');
+      const bigPx = Math.min(24, Math.max(15, Number(pref.bigFontSize || 17)));
+      root.style.setProperty('--mob-big-font-size', `${bigPx}px`);
+    } else {
+      root.removeAttribute('data-mbig');
+      root.style.removeProperty('--mob-big-font-size');
+    }
     updateDrawerThemeButton(dark);
 
     let customBg = pref.customBg || '';
@@ -110,6 +116,21 @@
     }
 
     const s = (mState.data && mState.data.settings) || {};
+    let customCardBg = pref.customCardBg || '';
+    if (pref.mode === 'sync' && s.customCardColor) {
+      customCardBg = s.customCardColor;
+    }
+    if (customCardBg && /^#[0-9a-f]{6}$/i.test(customCardBg.trim())) {
+      const hx = customCardBg.trim().slice(1);
+      const r = parseInt(hx.slice(0, 2), 16);
+      const g = parseInt(hx.slice(2, 4), 16);
+      const b = parseInt(hx.slice(4, 6), 16);
+      root.style.setProperty('--card', `rgba(${r}, ${g}, ${b}, 0.94)`);
+    } else if (customCardBg) {
+      root.style.setProperty('--card', customCardBg);
+    } else {
+      root.style.removeProperty('--card');
+    }
     const topbar = document.querySelector('.m-topbar');
     const logoBg = pref.logoBg || (pref.mode === 'sync' ? s.logoBgColor : '') || '';
     if (topbar) topbar.style.background = logoBg || '';
@@ -397,10 +418,12 @@
   function queueMutation(type, item) {
     mState.queue.push({ type, item, queuedAt: new Date().toISOString() });
     if (navigator.onLine) {
-      mState.syncing = true;
       saveLocal();
-      mState.syncing = false;
-      syncWithDesktop(true);
+      if (mState.syncing) {
+        mState.resyncRequested = true;
+      } else {
+        syncWithDesktop(true);
+      }
     } else {
       saveLocal();
     }
@@ -547,6 +570,9 @@
               localStorage.setItem(SERVER_URL_KEY, base);
               mState.lastSync = new Date().toISOString();
               saveLocal();
+              if (CS.isConfigured && CS.isConfigured(cloudCfg) && CS.pushToSupabase) {
+                CS.pushToSupabase(cloudCfg, mState.data).catch(() => {});
+              }
               if (!silent) showToast('Masaüstü ile senkronize edildi!');
               render();
               return true;
@@ -590,6 +616,10 @@
       const btnAfter = document.getElementById('btnTopSync');
       if (btnAfter) btnAfter.classList.remove('syncing');
       updateHeaderBadges();
+      if (mState.resyncRequested) {
+        mState.resyncRequested = false;
+        setTimeout(() => { syncWithDesktop(true); }, 60);
+      }
     }
     return false;
   }
@@ -1124,11 +1154,11 @@
       ` : ''}
 
       <div class="m-status-pair">
-        <div class="m-status-tile clickable ${esc(bee.tone)}" data-open-bee-info="1">
+        <div class="m-status-tile ${esc(bee.tone)}">
           <div class="m-st-ico">🐝</div>
           <div class="m-st-lbl">Arılar</div>
           <div class="m-st-val">${esc(bee.label)}</div>
-          <div class="m-st-sub">${esc(bee.reason ? bee.reason.slice(0, 42) + (bee.reason.length > 42 ? '…' : '') : '')} →</div>
+          <div class="m-st-sub">${esc(bee.reason || '')}</div>
         </div>
         <div class="m-status-tile clickable ${esc(flora.overallTone || 'muted')}" data-open-flora="1">
           <div class="m-st-ico">🌸</div>
@@ -2412,6 +2442,15 @@
             <span>🧤 Saha Modu (Eldiven Dostu & Büyük Yazı)</span>
             <input type="checkbox" id="mobSetBigUiChk" ${pref.bigUi ? 'checked' : ''} style="width:20px; height:20px;" />
           </label>
+          ${pref.bigUi ? `
+            <div class="m-field" style="margin:2px 0 0; padding:8px 10px; border-radius:10px; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.28);">
+              <label style="display:flex; justify-content:space-between; align-items:center; font-size:13px; margin-bottom:4px;">
+                <span>📏 Yazı Büyüklüğü</span>
+                <strong id="mobBigFontSizeVal">${Math.min(24, Math.max(15, Number(pref.bigFontSize || 17)))} px</strong>
+              </label>
+              <input type="range" id="mobBigFontSizeRange" min="15" max="24" step="1" value="${Math.min(24, Math.max(15, Number(pref.bigFontSize || 17)))}" style="width:100%;" />
+            </div>
+          ` : ''}
           <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:700; font-size:14px; cursor:pointer;">
             <span>🌙 Gece / Karanlık Mod</span>
             <input type="checkbox" id="mobSetDarkChk" ${pref.dark ? 'checked' : ''} style="width:20px; height:20px;" />
@@ -2427,26 +2466,54 @@
             <input type="checkbox" id="mobSetBeepChk" ${pref.alertBeep !== false && !pref.vibrateOnly ? 'checked' : ''} style="width:19px; height:19px;" />
           </label>
           <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:600; font-size:13.5px; cursor:pointer;">
-            <span>📳 Sadece Titreşim (Sessiz)</span>
+            <span>📳 Bildirimlerde Titreşim Açık</span>
+            <input type="checkbox" id="mobSetVibrateChk" ${pref.vibrate !== false ? 'checked' : ''} style="width:19px; height:19px;" />
+          </label>
+          <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:600; font-size:13.5px; cursor:pointer;">
+            <span>🔕 Sadece Titreşim (Sessiz)</span>
             <input type="checkbox" id="mobSetVibrateOnlyChk" ${pref.vibrateOnly ? 'checked' : ''} style="width:19px; height:19px;" />
           </label>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
           <span style="font-size:12px; color:var(--muted);">Arka plan: <strong>${esc(getPushStatusLabel())}</strong></span>
-          <button type="button" class="m-btn m-btn-sm" id="btnMobSettingsNotify">🔔 İzni Aç (${esc(notifPerm)})</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="m-btn m-btn-sm" id="btnMobTestVibrate">📳 Titreşim Test</button>
+            <button type="button" class="m-btn m-btn-sm" id="btnMobSettingsNotify">🔔 İzni Aç (${esc(notifPerm)})</button>
+          </div>
         </div>
       </div>
 
       <div class="m-card">
         <h3 style="margin:0 0 8px;">🎨 Atmosfer Teması & Renk Skalası</h3>
+        <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">Arka Plan Rengi</div>
         <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:10px;">
           ${colorScale.map((c) => `
             <button type="button" data-mob-solidbg="${c.hex}" title="${esc(c.name)}" style="background:${c.hex}; height:34px; border-radius:10px; border:2.5px solid ${pref.customBg === c.hex ? '#ea580c' : 'rgba(148,163,184,0.45)'}; cursor:pointer;"></button>
           `).join('')}
         </div>
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="color" id="mobCustomBgPicker" value="${esc(pref.customBg || '#fef3c7')}" style="width:42px; height:34px; padding:2px; border-radius:8px; border:1px solid var(--border);" title="Özel Renk Seç" />
-          <button type="button" class="m-btn m-btn-sm" id="btnMobClearSolidBg">🔄 Varsayılan Tema</button>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+          <input type="color" id="mobCustomBgPicker" value="${esc(pref.customBg || '#fef3c7')}" style="width:42px; height:34px; padding:2px; border-radius:8px; border:1px solid var(--border);" title="Özel Arka Plan Rengi Seç" />
+          <button type="button" class="m-btn m-btn-sm" id="btnMobClearSolidBg">🔄 Varsayılan Arka Plan</button>
+        </div>
+
+        <div style="padding-top:10px; border-top:1px solid var(--border);">
+          <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">🪪 Sabit Çerçeve / Kart Rengi</div>
+          <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:10px;">
+            ${[
+              { hex: '#fffcf6', name: 'Sıcak Krem' },
+              { hex: '#ffffff', name: 'Saf Beyaz' },
+              { hex: '#fef3c7', name: 'Bal Kehribar' },
+              { hex: '#f0fdf4', name: 'Ferah Yeşil' },
+              { hex: '#f0f9ff', name: 'Buz Mavi' },
+              { hex: '#1e293b', name: 'Koyu Slate' }
+            ].map((c) => `
+              <button type="button" data-mob-cardbg="${c.hex}" title="${esc(c.name)}" style="background:${c.hex}; height:32px; border-radius:10px; border:2.5px solid ${pref.customCardBg === c.hex ? '#ea580c' : 'rgba(148,163,184,0.45)'}; cursor:pointer;"></button>
+            `).join('')}
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="color" id="mobCustomCardPicker" value="${esc(pref.customCardBg || '#fffcf6')}" style="width:42px; height:34px; padding:2px; border-radius:8px; border:1px solid var(--border);" title="Özel Çerçeve Rengi Seç" />
+            <button type="button" class="m-btn m-btn-sm" id="btnMobClearCardBg">🔄 Varsayılan Çerçeve</button>
+          </div>
         </div>
       </div>
     `;
@@ -3193,25 +3260,6 @@
     document.querySelectorAll('[data-open-flora]').forEach((el) => {
       el.onclick = () => {
         navigateMobileTab('flora');
-      };
-    });
-    document.querySelectorAll('[data-open-bee-info]').forEach((el) => {
-      el.onclick = () => {
-        const wx = getMobHomeWeather();
-        const bee = FL.evaluateBeeActivity
-          ? FL.evaluateBeeActivity({ tempC: wx.tempC, windKmh: wx.windKmh, precipMm: wx.precipMm, hour: new Date().getHours(), desc: wx.desc })
-          : { label: 'durum', reason: 'Hava verisi bekleniyor.', tone: 'muted' };
-        openModal('🐝 Arı Uçuş & Aktivite Durumu', `
-          <div class="m-alert ${bee.tone === 'danger' ? 'danger' : ''}" style="margin-bottom:10px;">
-            <h4 style="font-size:16px;">🐝 Durum: ${esc(bee.label)}</h4>
-            <p style="font-size:14px; line-height:1.5; margin-top:6px;">${esc(bee.reason || 'Hava durumu bilgisi bekleniyor.')}</p>
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; text-align:center; font-size:12.5px;">
-            <div class="m-card" style="margin:0; padding:8px;"><strong>${wx.tempC}°C</strong><div class="m-sub">Sıcaklık</div></div>
-            <div class="m-card" style="margin:0; padding:8px;"><strong>${wx.windKmh} km/s</strong><div class="m-sub">Rüzgar</div></div>
-            <div class="m-card" style="margin:0; padding:8px;"><strong>${esc(wx.rainLabel)}</strong><div class="m-sub">Yağış</div></div>
-          </div>
-        `);
       };
     });
     const btnMobWxAutoLoc = document.getElementById('btnMobWxAutoLoc');
@@ -4262,8 +4310,19 @@
     if (mobSetBigUiChk) {
       mobSetBigUiChk.onchange = () => {
         const pref = mState.themePref || loadThemePref();
-        saveThemePref({ ...pref, bigUi: Boolean(mobSetBigUiChk.checked) });
+        saveThemePref({ ...pref, bigUi: Boolean(mobSetBigUiChk.checked), bigFontSize: pref.bigFontSize || 17 });
+        render();
         showToast(mobSetBigUiChk.checked ? '🧤 Saha Modu (Büyük Yazı) açıldı!' : 'Saha Modu kapatıldı.');
+      };
+    }
+    const mobBigFontSizeRange = document.getElementById('mobBigFontSizeRange');
+    if (mobBigFontSizeRange) {
+      mobBigFontSizeRange.oninput = (e) => {
+        const px = Math.min(24, Math.max(15, Number(e.target.value || 17)));
+        const valEl = document.getElementById('mobBigFontSizeVal');
+        if (valEl) valEl.textContent = `${px} px`;
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, bigFontSize: px });
       };
     }
     const mobSetDarkChk = document.getElementById('mobSetDarkChk');
@@ -4283,15 +4342,32 @@
         render();
       };
     }
+    const mobSetVibrateChk = document.getElementById('mobSetVibrateChk');
+    if (mobSetVibrateChk) {
+      mobSetVibrateChk.onchange = () => {
+        const pref = mState.themePref || loadThemePref();
+        const vibOn = Boolean(mobSetVibrateChk.checked);
+        saveThemePref({ ...pref, vibrate: vibOn, vibrateOnly: vibOn ? pref.vibrateOnly : false });
+        if (vibOn) triggerVibrate([120, 60, 120]);
+        render();
+      };
+    }
     const mobSetVibrateOnlyChk = document.getElementById('mobSetVibrateOnlyChk');
     if (mobSetVibrateOnlyChk) {
       mobSetVibrateOnlyChk.onchange = () => {
         const pref = mState.themePref || loadThemePref();
         const vibOnly = Boolean(mobSetVibrateOnlyChk.checked);
-        saveThemePref({ ...pref, vibrateOnly: vibOnly, alertBeep: vibOnly ? false : true });
-        if (vibOnly && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        saveThemePref({ ...pref, vibrateOnly: vibOnly, vibrate: vibOnly ? true : pref.vibrate, alertBeep: vibOnly ? false : true });
+        if (vibOnly) triggerVibrate([120, 60, 120]);
         render();
-        showToast(vibOnly ? '📳 Sadece titreşim modu aktif.' : '🔊 Sesli bildirim modu aktif.');
+        showToast(vibOnly ? '🔕 Sadece titreşim modu aktif.' : '🔊 Sesli bildirim modu aktif.');
+      };
+    }
+    const btnMobTestVibrate = document.getElementById('btnMobTestVibrate');
+    if (btnMobTestVibrate) {
+      btnMobTestVibrate.onclick = () => {
+        const ok = triggerVibrate([200, 100, 200]);
+        showToast(ok ? '📳 Titreşim gönderildi!' : 'Bu cihaz/tarayıcı titreşim API’sini desteklemiyor.');
       };
     }
     document.querySelectorAll('#mContent [data-mob-solidbg]').forEach((b) => {
@@ -4313,6 +4389,28 @@
       setClrBg.onclick = () => {
         const pref = mState.themePref || loadThemePref();
         saveThemePref({ ...pref, customBg: '' });
+        render();
+      };
+    }
+    document.querySelectorAll('#mContent [data-mob-cardbg]').forEach((b) => {
+      b.onclick = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, mode: 'custom', customCardBg: b.getAttribute('data-mob-cardbg') });
+        render();
+      };
+    });
+    const setCardPicker = document.getElementById('mobCustomCardPicker');
+    if (setCardPicker) {
+      setCardPicker.oninput = (e) => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, mode: 'custom', customCardBg: e.target.value });
+      };
+    }
+    const setClrCard = document.getElementById('btnMobClearCardBg');
+    if (setClrCard) {
+      setClrCard.onclick = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, customCardBg: '' });
         render();
       };
     }
@@ -4450,13 +4548,22 @@
     }
   }
 
+  function triggerVibrate(pattern = [200, 100, 200]) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        return Boolean(navigator.vibrate(pattern));
+      }
+    } catch (_e) {}
+    return false;
+  }
+
   function playAlertBeep() {
     try {
       const pref = mState.themePref || loadThemePref();
-      if (pref.vibrateOnly) {
-        if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
-        return;
+      if (pref.vibrate !== false || pref.vibrateOnly) {
+        triggerVibrate([180, 80, 180]);
       }
+      if (pref.vibrateOnly) return;
       if (pref.alertBeep === false) return;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -4490,6 +4597,8 @@
         ]);
         const targetReg = readyReg || reg;
         const pref = mState.themePref || loadThemePref();
+        const vibPattern = (pref.vibrate !== false || pref.vibrateOnly) ? [200, 100, 200] : undefined;
+        if (vibPattern) triggerVibrate(vibPattern);
         if (targetReg && targetReg.showNotification) {
           await targetReg.showNotification(title, {
             body: bodyText,
@@ -4498,7 +4607,7 @@
             tag: 'aricilik-uyari',
             renotify: true,
             requireInteraction: true,
-            vibrate: [200, 100, 200],
+            vibrate: vibPattern,
             silent: Boolean(pref.vibrateOnly),
             data: { tab: 'alerts' }
           });
