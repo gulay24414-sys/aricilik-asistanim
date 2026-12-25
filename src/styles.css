@@ -2807,3 +2807,14 @@ th, td { padding: 12px 14px; }
 .settings-compact-card .field input[type="range"] { padding: 2px 0; margin: 2px 0; width: 100%; }
 .settings-compact-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; }
 .settings-compact-actions .btn { padding: 5px 10px; font-size: 12px; }
+.settings-bottom-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; align-items: stretch; }
+@media (max-width: 960px) { .settings-bottom-pair { grid-template-columns: 1fr; } }
+.settings-qr-box { background: #fff; padding: 6px; border-radius: 10px; border: 1px solid var(--border); flex-shrink: 0; }
+.settings-qr-box svg { width: 88px !important; height: 88px !important; display: block; }
+.settings-updater-strip { padding: 10px 14px; margin-bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+/* --- Mevsimsel Takvim: Sağ üst Notlar & Hatırlatıcılar --- */
+.cal-top-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(270px, 0.85fr); gap: 14px; align-items: start; margin-bottom: 10px; }
+@media (max-width: 1040px) { .cal-top-grid { grid-template-columns: 1fr; } }
+.cal-notes-card { padding: 12px 14px; margin-bottom: 0; }
+.cal-notes-list { max-height: 210px; overflow-y: auto; padding-right: 2px; }

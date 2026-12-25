@@ -1110,99 +1110,98 @@
         </div>
       </div>
 
-      <div class="card card-soft" style="margin-bottom:12px;">
-        <div class="card-header" style="margin-bottom:8px;">
-          <h3 class="card-title">📱 Telefon Eşitleme & QR</h3>
-          <span class="badge ${mob.ok ? 'badge-green' : 'badge-amber'}">${mob.ok ? '🟢 Sunucu Aktif' : '⚪ Kapalı'}</span>
+      <div class="settings-bottom-pair">
+        <div class="card card-soft settings-compact-card">
+          <div class="card-header">
+            <h3 class="card-title">📱 Telefon Eşitleme & QR</h3>
+            <span class="badge ${mob.ok ? 'badge-green' : 'badge-amber'}">${mob.ok ? '🟢 Aktif' : '⚪ Kapalı'}</span>
+          </div>
+          <div style="display:flex; gap:10px; align-items:flex-start; margin-bottom:8px;">
+            <div class="settings-qr-box">${pairQrSvg}</div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:11.5px; margin-bottom:6px; word-break:break-all;">
+                <strong>Adres:</strong> <code>${esc(pairUrl)}</code> ${qrToken ? `<span class="badge badge-gray">${esc(qrToken)}</span>` : ''}
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-primary" id="btnShowBatchQrSheet">🏷️ Kovan QR</button>
+                <button type="button" class="btn btn-sm" id="btnRefreshQrCodes">🔄 QR Yenile</button>
+              </div>
+            </div>
+          </div>
+          <div class="form-grid settings-compact-grid">
+            <div class="field">
+              <label>Bulut URL (İsteğe Bağlı)</label>
+              <input type="url" id="setCloudSyncUrl" value="${esc(s.cloudSyncUrl || '')}" placeholder="https://..." />
+            </div>
+            <div class="field">
+              <label>Bulut API Anahtarı</label>
+              <input type="password" id="setCloudSyncApiKey" value="${esc(s.cloudSyncApiKey || '')}" placeholder="X-Master-Key / Token..." />
+            </div>
+            <div class="field">
+              <label>Otomatik Eşitleme</label>
+              <select id="setCloudAutoSync">
+                <option value="false" ${!s.cloudAutoSync ? 'selected' : ''}>Manuel</option>
+                <option value="true" ${s.cloudAutoSync ? 'selected' : ''}>Açık (Otomatik)</option>
+              </select>
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="btnCloudPush">☁️ Gönder</button>
+                <button type="button" class="btn btn-sm" id="btnCloudPull">⬇️ Al</button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
-          <div style="background:#fff; padding:8px; border-radius:10px; border:1px solid var(--border); flex-shrink:0;">
-            ${pairQrSvg}
-          </div>
-          <div style="flex:1; min-width:220px;">
-            <div style="font-size:12.5px; margin-bottom:6px;"><strong>Adres:</strong> <code>${esc(pairUrl)}</code> ${qrToken ? `<span class="badge badge-gray">${esc(qrToken)}</span>` : ''}</div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-              <button type="button" class="btn btn-sm btn-primary" id="btnShowBatchQrSheet">🏷️ Kovan QR Etiketleri</button>
-              <button type="button" class="btn btn-sm" id="btnRefreshQrCodes">🔄 QR Yenile</button>
+
+        <div class="card settings-compact-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">☁️ Bulut (Supabase) & HTTPS</h3>
+              <span style="font-size:11px; color:var(--text-muted);">PC kapalıyken bile telefon eşitleme & HTTPS bildirim</span>
             </div>
-            <div class="form-grid" style="gap:8px;">
-              <div class="field">
-                <label>Bulut URL (İsteğe Bağlı)</label>
-                <input type="url" id="setCloudSyncUrl" value="${esc(s.cloudSyncUrl || '')}" placeholder="https://..." />
+            <span class="badge ${s.supabaseUrl && s.supabaseAnonKey && s.cloudSyncCode ? 'badge-green' : 'badge-gray'}">
+              ${s.supabaseUrl && s.supabaseAnonKey && s.cloudSyncCode ? '☁️ Aktif' : 'Yerel Mod'}
+            </span>
           </div>
-          <div class="field">
-            <label>Bulut API Anahtarı / Bearer Token (İsteğe Bağlı)</label>
-            <input type="password" id="setCloudSyncApiKey" value="${esc(s.cloudSyncApiKey || '')}" placeholder="X-Master-Key veya API Key..." />
-          </div>
-          <div class="field">
-            <label>Otomatik Bulut Eşitleme</label>
-            <select id="setCloudAutoSync">
-              <option value="false" ${!s.cloudAutoSync ? 'selected' : ''}>Manuel (Butonla Eşitle)</option>
-              <option value="true" ${s.cloudAutoSync ? 'selected' : ''}>Açık (Açılışta & Değişiklikte Otomatik)</option>
-            </select>
-          </div>
-          <div class="field" style="justify-content:flex-end;">
-            <div style="display:flex; gap:8px;">
-              <button type="button" class="btn btn-sm" id="btnCloudPush">☁️ Buluta Gönder</button>
-              <button type="button" class="btn btn-sm" id="btnCloudPull">⬇️ Buluttan Al</button>
+          <div class="form-grid settings-compact-grid">
+            <div class="field">
+              <label>Supabase Project URL</label>
+              <input type="url" id="setSupabaseUrl" value="${esc(s.supabaseUrl || '')}" placeholder="https://xxxxxx.supabase.co" />
+            </div>
+            <div class="field">
+              <label>Supabase Anon Public Key</label>
+              <input type="password" id="setSupabaseAnonKey" value="${esc(s.supabaseAnonKey || '')}" placeholder="eyJhbGciOi..." />
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>Arılık Eşitleme Kodu (Benzersiz)</label>
+              <input type="text" id="setCloudSyncCode" value="${esc(s.cloudSyncCode || s.qrToken || '')}" placeholder="ör: arilik-ezgi-2026" />
             </div>
           </div>
-            </div>
+          <div class="settings-compact-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="btnSaveCloudSync">💾 Kaydet & Test</button>
+            <button type="button" class="btn btn-sm" id="btnPushCloudNow">⬆️ Gönder</button>
+            <button type="button" class="btn btn-sm" id="btnPullCloudNow">⬇️ Çek</button>
+            <button type="button" class="btn btn-sm btn-green" id="btnShowCloudQr">📱 HTTPS QR</button>
+            <button type="button" class="btn btn-sm" id="btnCopySupabaseSql">📋 SQL</button>
           </div>
+          <p style="font-size:11px; color:var(--text-muted); margin:6px 0 0; word-break:break-all;">
+            HTTPS: <code>https://gulay24414-sys.github.io/aricilik-asistanim/</code>
+          </p>
         </div>
       </div>
 
-      <div class="card" style="margin-top:16px;">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">🔄 Sürüm & Otomatik Güncelleme (GitHub)</h3>
-            <span style="font-size:12.5px; color:var(--text-muted);">Yeni sürüm yayınlandığında eski kayıtlarınız silinmeden otomatik indirilir ve kurulur</span>
-          </div>
-          <span class="badge badge-amber">Sürüm ${esc(state.appInfo.version)}</span>
-        </div>
-        <p id="updaterStatusText" style="margin:0 0 10px; font-size:13px;">
-          ${esc((state.updateStatus && state.updateStatus.text) || 'GitHub deposu bağlı: gulay24414-sys/aricilik-asistanim')}
-        </p>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-primary" id="btnCheckUpdates">🔄 Güncellemeleri Denetle</button>
-          ${state.updateStatus && state.updateStatus.state === 'downloaded' ? '<button type="button" class="btn btn-sm btn-green" id="btnInstallUpdate">⚡ Yeniden Başlat ve Güncelle</button>' : ''}
-        </div>
-      </div>
-
-      <div class="card" style="margin-top:16px;">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">☁️ Bulut Senkronizasyonu (Supabase) & HTTPS Telefon Uygulaması</h3>
-            <span style="font-size:12.5px; color:var(--text-muted);">Bilgisayar kapalıyken bile telefonun eşitlenmesi ve gerçek HTTPS bildirimleri için</span>
-          </div>
-          <span class="badge ${s.supabaseUrl && s.supabaseAnonKey && s.cloudSyncCode ? 'badge-green' : 'badge-gray'}">
-            ${s.supabaseUrl && s.supabaseAnonKey && s.cloudSyncCode ? '☁️ Bulut Aktif' : 'Yerel Ağ Modu'}
+      <div class="card settings-updater-strip">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
+          <strong style="font-size:13px;">🔄 Sürüm & Güncelleme (GitHub)</strong>
+          <span class="badge badge-amber">v${esc(state.appInfo.version)}</span>
+          <span id="updaterStatusText" style="font-size:12px; color:var(--text-muted);">
+            ${esc((state.updateStatus && state.updateStatus.text) || 'gulay24414-sys/aricilik-asistanim bağlı')}
           </span>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label>Supabase Project URL</label>
-            <input type="url" id="setSupabaseUrl" value="${esc(s.supabaseUrl || '')}" placeholder="https://xxxxxx.supabase.co" />
-          </div>
-          <div class="field">
-            <label>Supabase Anon Public Key</label>
-            <input type="password" id="setSupabaseAnonKey" value="${esc(s.supabaseAnonKey || '')}" placeholder="eyJhbGciOi..." />
-          </div>
-          <div class="field">
-            <label>Arılık Eşitleme Kodu (Benzersiz)</label>
-            <input type="text" id="setCloudSyncCode" value="${esc(s.cloudSyncCode || s.qrToken || '')}" placeholder="ör: arilik-ezgi-2026" />
-          </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; flex-shrink:0;">
+          <button type="button" class="btn btn-sm btn-primary" id="btnCheckUpdates">🔄 Denetle</button>
+          ${state.updateStatus && state.updateStatus.state === 'downloaded' ? '<button type="button" class="btn btn-sm btn-green" id="btnInstallUpdate">⚡ Yeniden Başlat ve Güncelle</button>' : ''}
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
-          <button type="button" class="btn btn-sm btn-primary" id="btnSaveCloudSync">💾 Bulutu Kaydet & Test Et</button>
-          <button type="button" class="btn btn-sm" id="btnPushCloudNow">⬆️ Buluta Gönder</button>
-          <button type="button" class="btn btn-sm" id="btnPullCloudNow">⬇️ Buluttan Çek</button>
-          <button type="button" class="btn btn-sm btn-green" id="btnShowCloudQr">📱 HTTPS Telefon Linki & QR</button>
-          <button type="button" class="btn btn-sm" id="btnCopySupabaseSql">📋 Tablo SQL Kopyala</button>
-        </div>
-        <p style="font-size:11.5px; color:var(--text-muted); margin:10px 0 0;">
-          HTTPS Telefon Adresi: <code>https://gulay24414-sys.github.io/aricilik-asistanim/</code>
-        </p>
       </div>
       </div>
 
@@ -1536,20 +1535,31 @@
         <div class="yr-cal-grid">
           ${monthCards}
         </div>
+      </div>
+    `;
+  }
 
-        ${allYearEvents.length > 0 ? `
-          <div style="margin-top:12px;">
-            <strong style="font-size:12.5px;">📌 ${year} Yılı Notlarım & Hatırlatıcılarım (${allYearEvents.length})</strong>
-            <div style="margin-top:6px;">
-              ${allYearEvents.slice(0, 8).map((ev) => `
-                <div class="timeline-row">
+  function renderCalendarYearNotesHtml(data, year) {
+    const allYearEvents = ((data && data.calendarEvents) || [])
+      .filter((e) => (e.date || '').startsWith(`${year}-`))
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    return `
+      <div class="card cal-notes-card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <h3 class="card-title" style="font-size:14px;">📌 ${year} Yılı Notlarım & Hatırlatıcılarım</h3>
+          <span class="badge badge-amber">${allYearEvents.length}</span>
+        </div>
+        ${allYearEvents.length === 0
+          ? '<p style="margin:0; font-size:12.5px; color:var(--text-muted);">Bu yıl için henüz not veya hatırlatıcı eklenmemiş. Aşağıdaki takvimden bir güne tıklayıp ekleyebilirsiniz.</p>'
+          : `<div class="cal-notes-list">
+              ${allYearEvents.map((ev) => `
+                <div class="timeline-row" style="padding:7px 10px; margin-bottom:6px; font-size:12.5px;">
                   <span>${ev.type === 'reminder' ? '🔔' : '📝'} <strong>${formatTr(ev.date)}</strong> — ${esc(ev.title)} ${ev.text ? `<span style="color:var(--text-muted);">(${esc(ev.text)})</span>` : ''}</span>
                   <button type="button" class="btn btn-sm btn-danger" data-del-calevent="${esc(ev.id)}">Sil</button>
                 </div>
               `).join('')}
-            </div>
-          </div>
-        ` : ''}
+            </div>`
+        }
       </div>
     `;
   }
@@ -1780,6 +1790,7 @@
     renderGeneralNotesTab,
     getCalendarDayMarkers,
     renderMonthlyDailyCalendarHtml,
+    renderCalendarYearNotesHtml,
     render7DayPlannerCard,
     renderHiveScaleCard
   };

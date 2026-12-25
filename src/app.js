@@ -1562,8 +1562,10 @@
       ? floraProf.flowers.map((f) => `${f.icon || '🌸'} ${f.name} (${f.start.slice(0, 2)}. ay)`).join(', ')
       : region.flora;
 
+    const calYear = state.calendarYear || new Date().getFullYear();
     return `
-      <div style="max-width:780px; margin:0;">
+      <div class="cal-top-grid">
+        <div style="min-width:0;">
       <div class="card card-soft" style="margin-bottom:10px; padding:10px 14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div>
@@ -1623,10 +1625,12 @@
           ${plan.tasks.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}
         </ul>
       </details>
+        </div>
+        ${E && typeof E.renderCalendarYearNotesHtml === 'function' ? E.renderCalendarYearNotesHtml(state.data, calYear) : ''}
       </div>
 
       ${E && typeof E.renderMonthlyDailyCalendarHtml === 'function'
-        ? E.renderMonthlyDailyCalendarHtml(state.data, state.calendarYear || new Date().getFullYear(), typeof state.dailyCalendarMonth === 'number' ? state.dailyCalendarMonth : state.selectedMonth, getMonthlyPlan, getAdjustedPlanIndex)
+        ? E.renderMonthlyDailyCalendarHtml(state.data, calYear, typeof state.dailyCalendarMonth === 'number' ? state.dailyCalendarMonth : state.selectedMonth, getMonthlyPlan, getAdjustedPlanIndex)
         : ''}
     `;
   }

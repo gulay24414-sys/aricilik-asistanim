@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.11';
+  const MOBILE_VERSION = '1.7.12';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
