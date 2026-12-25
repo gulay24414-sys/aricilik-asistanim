@@ -834,7 +834,7 @@ app.whenReady().then(() => {
     if (app.isPackaged) {
       setTimeout(() => {
         autoUpdater.checkForUpdates().catch(() => {});
-      }, 6000);
+      }, 2000);
     }
   }
 

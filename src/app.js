@@ -430,12 +430,21 @@
     return getHiveStoriesList(hive).reduce((sum, st) => sum + Number(hive[st.countProp] || 0), 0);
   }
 
-  function showToast(msg) {
+  function showToast(msg, opts = {}) {
     const el = document.getElementById('toast');
+    if (!el) return;
     el.textContent = msg;
+    el.classList.toggle('toast-update', Boolean(opts && opts.clickable));
+    el.onclick = (opts && typeof opts.onClick === 'function') ? opts.onClick : null;
     el.classList.add('show');
     clearTimeout(showToast._timer);
-    showToast._timer = setTimeout(() => el.classList.remove('show'), 2600);
+    const ms = Number((opts && opts.duration) || 2600);
+    if (ms > 0) {
+      showToast._timer = setTimeout(() => {
+        el.classList.remove('show', 'toast-update');
+        el.onclick = null;
+      }, ms);
+    }
   }
 
   function getDesktopCloudCfg() {
@@ -6547,13 +6556,57 @@
     updateClockUi();
     setInterval(updateClockUi, 1000);
 
-    // Başlangıçta internet servislerini paralel başlat
+    // Başlangıçta internet servislerini paralel başlat (hibe/mevzuat açılışta sağ altta bildirim çıkarmaz)
     syncInternetTime();
     syncWeatherFromInternet(false);
-    syncLegalFromInternet(true);
-    syncGrantsFromInternet(true);
+    syncLegalFromInternet(false);
+    syncGrantsFromInternet(false);
     syncNewsFromInternet();
     syncScienceFromInternet('');
+
+    // Otomatik güncelleme bildirimi: sağ altta tıklanabilir sürüm uyarısı ve tek tıkla güncelleme/yeniden başlatma
+    if (window.apiaryBridge && typeof window.apiaryBridge.onUpdateStatus === 'function') {
+      window.apiaryBridge.onUpdateStatus((payload) => {
+        if (!payload || !payload.state) return;
+        if (payload.version) state._updateVersion = payload.version;
+        const ver = state._updateVersion ? `v${state._updateVersion}` : 'yeni sürüm';
+        const triggerInstallOrQueue = () => {
+          if (state._updateDownloaded && window.apiaryBridge && window.apiaryBridge.installUpdate) {
+            showToast(`🔄 ${ver} kuruluyor, uygulama yeniden başlatılıyor...`, { duration: 4000 });
+            window.apiaryBridge.installUpdate();
+          } else {
+            state._pendingInstallOnDownload = true;
+            showToast(`⏳ ${ver} indiriliyor... Tamamlanınca uygulama otomatik yeniden başlatılacak.`, { duration: 12000 });
+          }
+        };
+
+        if (payload.state === 'available') {
+          state._updateDownloaded = false;
+          showToast(`🚀 Yeni güncelleme mevcut (${ver})! Güncellemek ve yeniden başlatmak için tıklayın.`, {
+            clickable: true,
+            duration: 20000,
+            onClick: triggerInstallOrQueue
+          });
+        } else if (payload.state === 'progress' && state._pendingInstallOnDownload) {
+          showToast(`⬇️ ${ver} indiriliyor (%${payload.percent || 0})... Bitince yeniden başlatılacak.`, {
+            clickable: true,
+            duration: 12000,
+            onClick: triggerInstallOrQueue
+          });
+        } else if (payload.state === 'downloaded') {
+          state._updateDownloaded = true;
+          if (state._pendingInstallOnDownload && window.apiaryBridge && window.apiaryBridge.installUpdate) {
+            window.apiaryBridge.installUpdate();
+            return;
+          }
+          showToast(`🚀 Yeni güncelleme hazır (${ver})! Şimdi güncelle ve yeniden başlat.`, {
+            clickable: true,
+            duration: 30000,
+            onClick: triggerInstallOrQueue
+          });
+        }
+      });
+    }
 
     // Periyodik otomatik güncelleme (30 dakikada bir)
     setInterval(() => {

@@ -312,7 +312,7 @@ async function testMobileApp() {
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
   assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.7'), 'Mobile home should display version v1.7.7');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.8'), 'Mobile home should display version v1.7.8');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
@@ -345,6 +345,9 @@ async function testMobileApp() {
   assert.ok(!mobRaw.includes('YAV=Yavrulu'), 'mobile.js must not show cluttered frame type legend above frames');
   const cssRaw = fs.readFileSync(path.join(rootDir, 'src', 'styles.css'), 'utf8');
   assert.ok(cssRaw.includes('linear 3;') && cssRaw.includes('.news-ticker-bar.has-alerts.ticker-visible'), 'Desktop ticker must be hidden by default and run 3 turns on critical alerts');
+  assert.ok(cssRaw.includes('.toast.toast-update') && cssRaw.includes('pointer-events: auto'), 'Update toast must be clickable');
+  const appRaw = fs.readFileSync(path.join(rootDir, 'src', 'app.js'), 'utf8');
+  assert.ok(appRaw.includes('syncGrantsFromInternet(false)') && appRaw.includes('onUpdateStatus'), 'Desktop startup must not show grant toast and must listen to onUpdateStatus');
 
   // Test push alerts script uses dynamic location milestones instead of hardcoded Silivri
   const { computePushAlerts } = require(path.join(rootDir, 'scripts', 'send-push-alerts.js'));

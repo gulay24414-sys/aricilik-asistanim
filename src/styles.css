@@ -1690,6 +1690,14 @@ th {
   opacity: 1;
   transform: translateY(0);
 }
+.toast.toast-update {
+  pointer-events: auto;
+  cursor: pointer;
+  background: linear-gradient(135deg, #b45309, #ea580c);
+  border: 1.5px solid #fde68a;
+  max-width: 380px;
+  line-height: 1.4;
+}
 
 .clean-list {
   margin: 0;
