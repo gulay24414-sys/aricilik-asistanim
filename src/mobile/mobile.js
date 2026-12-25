@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.10';
+  const MOBILE_VERSION = '1.7.11';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -130,6 +130,18 @@
       root.style.setProperty('--card', customCardBg);
     } else {
       root.style.removeProperty('--card');
+    }
+
+    let customHeaderBg = pref.customHeaderBg || '';
+    if (pref.mode === 'sync' && s.customHeaderColor) {
+      customHeaderBg = s.customHeaderColor;
+    }
+    if (customHeaderBg) {
+      root.style.setProperty('--header-bg', customHeaderBg);
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', customHeaderBg);
+    } else {
+      root.style.removeProperty('--header-bg');
     }
     const topbar = document.querySelector('.m-topbar');
     const logoBg = pref.logoBg || (pref.mode === 'sync' ? s.logoBgColor : '') || '';
@@ -2497,7 +2509,27 @@
         </div>
 
         <div style="padding-top:10px; border-top:1px solid var(--border);">
-          <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">🪪 Sabit Çerçeve / Kart Rengi</div>
+          <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">🟥 Sabit Üst Çerçeve / Başlık Rengi</div>
+          <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:10px;">
+            ${[
+              { hex: '#9a3412', name: 'Bal Kehribar' },
+              { hex: '#14532d', name: 'Orman Yeşili' },
+              { hex: '#6b21a8', name: 'Lavanta Moru' },
+              { hex: '#9f1239', name: 'Gül Bordo' },
+              { hex: '#0f172a', name: 'Gece Lacivert' },
+              { hex: '#292524', name: 'Koyu Toprak' }
+            ].map((c) => `
+              <button type="button" data-mob-headerbg="${c.hex}" title="${esc(c.name)}" style="background:${c.hex}; height:32px; border-radius:10px; border:2.5px solid ${pref.customHeaderBg === c.hex ? '#fbbf24' : 'rgba(148,163,184,0.45)'}; cursor:pointer;"></button>
+            `).join('')}
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="color" id="mobCustomHeaderPicker" value="${esc(pref.customHeaderBg || '#9a3412')}" style="width:42px; height:34px; padding:2px; border-radius:8px; border:1px solid var(--border);" title="Özel Üst Çerçeve Rengi Seç" />
+            <button type="button" class="m-btn m-btn-sm" id="btnMobClearHeaderBg">🔄 Varsayılan Üst Çerçeve</button>
+          </div>
+        </div>
+
+        <div style="padding-top:10px; border-top:1px solid var(--border);">
+          <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">🪪 Kart İçi Zemin Rengi</div>
           <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:10px;">
             ${[
               { hex: '#fffcf6', name: 'Sıcak Krem' },
@@ -4365,9 +4397,19 @@
     }
     const btnMobTestVibrate = document.getElementById('btnMobTestVibrate');
     if (btnMobTestVibrate) {
-      btnMobTestVibrate.onclick = () => {
-        const ok = triggerVibrate([200, 100, 200]);
-        showToast(ok ? '📳 Titreşim gönderildi!' : 'Bu cihaz/tarayıcı titreşim API’sini desteklemiyor.');
+      btnMobTestVibrate.onclick = async () => {
+        const hasApi = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+        const ok = triggerVibrate([250, 80, 250]);
+        if (!hasApi) {
+          showToast('Bu cihaz/tarayıcı web titreşimini desteklemiyor (iOS Safari kısıtlıdır).', 3600);
+          return;
+        }
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          await showSystemAlertNotification('📳 Titreşim Testi', 'Bildirim titreşimi test ediliyor.');
+        }
+        showToast(ok
+          ? '📳 Titreşim gönderildi! Hissedilmiyorsa telefonun Sistem Titreşimi / Dokunma Geri Bildirimi ayarını kontrol edin.'
+          : 'Titreşim engellendi. Telefonun sessiz/titreşim ayarlarını kontrol edin.', 3600);
       };
     }
     document.querySelectorAll('#mContent [data-mob-solidbg]').forEach((b) => {
@@ -4389,6 +4431,28 @@
       setClrBg.onclick = () => {
         const pref = mState.themePref || loadThemePref();
         saveThemePref({ ...pref, customBg: '' });
+        render();
+      };
+    }
+    document.querySelectorAll('#mContent [data-mob-headerbg]').forEach((b) => {
+      b.onclick = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, mode: 'custom', customHeaderBg: b.getAttribute('data-mob-headerbg') });
+        render();
+      };
+    });
+    const setHeaderPicker = document.getElementById('mobCustomHeaderPicker');
+    if (setHeaderPicker) {
+      setHeaderPicker.oninput = (e) => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, mode: 'custom', customHeaderBg: e.target.value });
+      };
+    }
+    const setClrHeader = document.getElementById('btnMobClearHeaderBg');
+    if (setClrHeader) {
+      setClrHeader.onclick = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, customHeaderBg: '' });
         render();
       };
     }
@@ -4548,10 +4612,12 @@
     }
   }
 
-  function triggerVibrate(pattern = [200, 100, 200]) {
+  function triggerVibrate(pattern = [250, 80, 250]) {
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        return Boolean(navigator.vibrate(pattern));
+        const res = navigator.vibrate(pattern);
+        if (res) return true;
+        return Boolean(navigator.vibrate(250));
       }
     } catch (_e) {}
     return false;

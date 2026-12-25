@@ -174,7 +174,8 @@ html, body {
   backdrop-filter: blur(8px);
 }
 .m-content.m-home-bg .m-hero-card {
-  background: rgba(124, 45, 18, 0.72);
+  background: var(--header-bg);
+  opacity: 0.92;
   backdrop-filter: blur(10px);
 }
 
