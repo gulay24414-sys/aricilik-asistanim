@@ -1,9 +1,11 @@
 'use strict';
 
-const webpush = require('web-push');
+let webpush = null;
+try { webpush = require('web-push'); } catch (_e) {}
 const path = require('path');
 const U = require(path.join(__dirname, '..', 'src', 'shared', 'utils.js'));
 const CS = require(path.join(__dirname, '..', 'src', 'shared', 'cloudSync.js'));
+const FL = require(path.join(__dirname, '..', 'src', 'shared', 'floraEngine.js'));
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || CS.DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || CS.DEFAULT_SUPABASE_ANON_KEY;
@@ -113,20 +115,16 @@ function computePushAlerts(data, weatherDaily, today) {
     }
   });
 
-  // 5. Bölgesel kritik mevsimsel tarihler (2 gün önceden ve tam gününde)
+  // 5. Seçili konuma göre dinamik flora & mevsimsel kritik tarihler (2 gün önceden ve tam gününde)
   const curYr = Number(today.slice(0, 4));
-  const milestones = [
-    { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı', text: 'Silivri kış çıkışında ılıman günlerde yavru gelişimi için polenli kek verilebilir.' },
-    { md: '03-01', title: '🌸 Silivri Erken İlkbahar & 1:1 Teşvik', text: 'Polen akışı başlar; hava 12–14°C üstünde akşamüstü 1:1 teşvik başlanır.' },
-    { md: '04-12', title: '⛔ Silivri Kanola Açılışı — Şurubu Kes!', text: 'Nisan ortası kanola nektarı başlar; şurup kesilir, kat ve oğul kontrolü yapılır.' },
-    { md: '05-05', title: '⛔ Silivri Akasya & Oğul Zirvesi — Şurup Yasak', text: 'Mayıs boyunca akasya ve kır çiçekleri açar; haftalık yüksük kontrolü yapılır.' },
-    { md: '06-01', title: '⛔ Silivri Kuzeyi Ihlamur & Kestane Akımı', text: 'Haziran boyunca ıhlamur ve kestane nektarı akar; şurup ve kek verilmez.' },
-    { md: '06-25', title: '⛔ Silivri Ayçiçeği Ana Bal Akımı — Besleme Yasak', text: 'Ayçiçeği ana bal akımıdır; besleme yapılmaz, zirai ilaçlamalara dikkat edilir.' },
-    { md: '08-15', title: '🍯 Ayçiçeği Hasat Sonrası Kış Arısı & Varroa', text: 'Sağım bittiyse kış arısı için hafif 1:1 teşvik ve Varroa mücadelesi yapılır.' },
-    { md: '09-01', title: '🌸 Silivri Püren Dönemi & 2:1 Kışlık Stok', text: 'Püren merasında besleme yapılmaz; püren yoksa 2:1 kışlık stok şurubu başlar.' },
-    { md: '10-25', title: '⛔ Sıvı Şurubu Kes!', text: 'Hava soğumadan sıvı şurup kesilir, gerekirse katı kış kekine geçilir.' },
-    { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Kontrol', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
-  ];
+  const milestones = FL && typeof FL.buildDynamicSeasonalMilestones === 'function'
+    ? FL.buildDynamicSeasonalMilestones(d.settings || {})
+    : [
+        { md: '02-15', title: '🍰 Polenli / Proteinli Kek Başlangıcı', text: 'Ilıman günlerde yavru gelişimi için polenli kek verilebilir.' },
+        { md: '03-01', title: '🌸 Erken İlkbahar & 1:1 Teşvik', text: 'Hava 12–14°C üstünde akşamüstü 1:1 teşvik başlanır.' },
+        { md: '10-25', title: '⛔ Sıvı Şurubu Kes!', text: 'Hava soğumadan sıvı şurup kesilir, gerekirse katı kış kekine geçilir.' },
+        { md: '11-15', title: '❄️ Kış Salkımı Öncesi Son Kontrol', text: 'Kovan ağırlığı ve uçuş deliği daraltması kontrol edilir.' }
+      ];
   milestones.forEach((ms) => {
     const targetIso = `${curYr}-${ms.md}`;
     const diff = diffDays(targetIso, today);

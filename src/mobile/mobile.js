@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.4';
+  const MOBILE_VERSION = '1.7.5';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -679,6 +679,13 @@
     // 6. Seçili Konuma Göre Dinamik Flora & Arıcılık Kritik Tarihleri
     const curYr = new Date().getFullYear();
     const sLocMob = (mState.data && mState.data.settings) || {};
+    const curLocSig = `${sLocMob.city || ''}|${sLocMob.district || ''}|${sLocMob.customLocationLabel || ''}`.toLowerCase();
+    if (Array.isArray(d.calendarEvents) && d._lastCalLocSig !== curLocSig) {
+      const beforeMsLen = d.calendarEvents.length;
+      d.calendarEvents = d.calendarEvents.filter((ev) => !String((ev && ev.autoKey) || '').startsWith('ms-'));
+      d._lastCalLocSig = curLocSig;
+      if (d.calendarEvents.length !== beforeMsLen) saveLocal();
+    }
     const milestones = FL && typeof FL.buildDynamicSeasonalMilestones === 'function'
       ? FL.buildDynamicSeasonalMilestones(sLocMob)
       : [
@@ -1440,6 +1447,17 @@
 
   const MOB_MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
+  function getMobAdjustedPlanIndex(monthIdx) {
+    const s = (mState.data && mState.data.settings) || {};
+    const regionShifts = { marmara: 0, karadeniz: 0, ege: -1, akdeniz: -1, ic_anadolu: 1, dogu_anadolu: 1, guneydogu: -1 };
+    const rShift = Object.prototype.hasOwnProperty.call(regionShifts, s.region) ? regionShifts[s.region] : 0;
+    const altShift = (s.altitude === 'yuksek' || (s.realAltitudeMeters != null && Number(s.realAltitudeMeters) >= 900)) ? 1 : 0;
+    const offset = -(rShift + altShift);
+    let idx = (monthIdx + offset) % 12;
+    if (idx < 0) idx += 12;
+    return idx;
+  }
+
   function getMobCalendarMarkers(year, monthIdx) {
     const d = mState.data || {};
     const map = {};
@@ -1450,51 +1468,88 @@
     };
     const toIso = (y, m, day) => `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const adjIdx = getMobAdjustedPlanIndex(monthIdx);
+    const calSettings = d.settings || {};
+    const calLocName = calSettings.customLocationLabel || [calSettings.district, calSettings.city].filter(Boolean).join(', ') || 'Bölgeniz';
+    const monthFlora = FL && typeof FL.getMonthFloraItems === 'function' ? FL.getMonthFloraItems(calSettings, monthIdx + 1) : { items: [] };
+    const monthFloraNames = (monthFlora.items || []).map((f) => f.name).join(', ');
+    const highNectarFlow = (monthFlora.items || []).find((f) => /yüksek/i.test(String(f.nectar || '')));
 
-    if (monthIdx === 0) {
+    if (adjIdx === 0) {
       add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Ocak: Katı Kış Keki Kontrolü (Sıvı Şurup Verilmez)', detail: 'Kış salkımında sadece stoğu azalan kovana katı kek konur.' });
       add(toIso(year, monthIdx, 15), { kind: 'feed', icon: '🍰', title: 'Ocak Ortası Acil Kek Kontrolü', detail: 'Hafif kovanlara katı kek takviyesi.' });
-    } else if (monthIdx === 1) {
+    } else if (adjIdx === 1) {
       add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Şubat: Kış Keki Devam (Sıvı Şurup Yasak)', detail: 'Yavru başlangıcıyla stok tüketimi artar.' });
-      add(toIso(year, monthIdx, 15), { kind: 'feed', icon: '🌾', title: 'Polenli Kek Başlangıcı', detail: 'Ilıman günlerde yavru teşviki için polenli kek.' });
-      add(toIso(year, monthIdx, 28), { kind: 'stop', icon: '🍰', title: 'Kış Keki Dönemi Sonu', detail: 'Mart başında 1:1 şuruba geçiş hazırlığı.' });
-    } else if (monthIdx === 2) {
-      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'İlkbahar 1:1 Teşvik Şurubu Başlangıcı', detail: 'Hava 12°C üzerindeyse 1:1 şurup verilebilir.' });
-      add(toIso(year, monthIdx, 10), { kind: 'feed', icon: '🌾', title: 'Polenli Kek Desteği', detail: 'Polen azsa protein desteği.' });
+      add(toIso(year, monthIdx, 15), { kind: 'feed', icon: '🌾', title: 'Şubat Ortası: Polenli Kek Başlangıcı', detail: 'Ilıman günlerde yavru teşviki için polenli kek.' });
+      add(toIso(year, monthIdx, 28), { kind: 'stop', icon: '🍰', title: 'Kış Keki Dönemi Sonu — Şuruba Geçiş Hazırlığı', detail: 'Havalar 12°C üzerine çıktığında Mart başında 1:1 şuruba geçilir.' });
+    } else if (adjIdx === 2) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'İlkbahar 1:1 Teşvik Şurubu Başlangıcı', detail: 'Hava 12°C üzerindeyse akşamüstü 1:1 şurup verilebilir.' });
+      add(toIso(year, monthIdx, 10), { kind: 'feed', icon: '🌾', title: 'Polenli Kek Desteği', detail: 'Doğadan polen gelişi yetersizse proteinli kek ile yavru alanı desteklenir.' });
       for (let day = 5; day <= daysInMonth; day += 7) {
-        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '1:1 Şurup Besleme Günü', detail: 'Haftalık ilkbahar teşvik beslemesi.' });
+        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: 'İlkbahar Teşvik Beslemesi (1:1 Şurup)', detail: 'Haftalık 1:1 teşvik şurubu kontrol günü.' });
       }
-    } else if (monthIdx === 3) {
-      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'Nisan: 1:1 Teşvik Şurubu Devam', detail: 'Haftalık 1:1 şurup ile gelişim desteği.' });
-      for (let day = 5; day <= daysInMonth; day += 7) {
-        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '1:1 Şurup Besleme Günü', detail: 'Haftalık ilkbahar teşvik beslemesi.' });
+    } else if (adjIdx === 3) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: `Nisan Başı (${calLocName}): 1:1 Teşvik Beslemesi`, detail: monthFloraNames ? `${calLocName} florası (${monthFloraNames}) açmadan önce yalnızca zayıf kolonilere hafif teşvik verilir.` : 'Yalnızca zayıf kolonilere hafif teşvik verilir.' });
+      if (highNectarFlow && highNectarFlow.start) {
+        const stopDay = Math.min(daysInMonth, Math.max(1, Number(String(highNectarFlow.start).split('-')[1] || 12)));
+        add(toIso(year, monthIdx, stopDay), { kind: 'stop', icon: '⛔', title: `${calLocName}: ${highNectarFlow.name} Başlangıcı — Şurubu Kes!`, detail: `${calLocName} bölgesinde ${highNectarFlow.name} açtığı için şeker şurubu kesinlikle kesilir; bala şurup karışmaz.` });
       }
-    } else if (monthIdx === 4) {
-      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'Son 1:1 Teşvik Şurubu', detail: 'Bal akımı öncesi son hafif teşvik.' });
-      add(toIso(year, monthIdx, 15), { kind: 'stop', icon: '⛔', title: '1:1 Şurubu Kes (Bitiş Tarihi)', detail: 'Ana bal akımından 15-20 gün önce şurup kesilmelidir.' });
-    } else if (monthIdx === 5 || monthIdx === 6) {
-      add(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', title: 'Bal Akımı — Şurup Verilmez', detail: 'Hasat kalitesi için besleme kesilmiştir.' });
-    } else if (monthIdx === 7) {
-      add(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', title: 'Hasat Dönemi (Besleme Yok)', detail: 'Sağım bitene kadar şurup verilmez.' });
-      add(toIso(year, monthIdx, 18), { kind: 'feed', icon: '🍯', title: 'Hasat Sonu 1:1 Teşvik Başlangıcı', detail: 'Sağım bittiyse kış arısı için hafif 1:1 şurup.' });
-    } else if (monthIdx === 8) {
-      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'Sonbahar 2:1 Stok Beslemesi Başlangıcı', detail: 'Kış stoğu için koyu 2:1 şurup dönemi.' });
+    } else if (adjIdx === 4) {
+      const mLabel = monthFloraNames || 'İlkbahar Florası';
+      add(toIso(year, monthIdx, 1), { kind: 'stop', icon: '🌼', title: `Mayıs (${calLocName}): ${mLabel} — Şurup Verilmez`, detail: `${calLocName} için doğal nektar akımı (${mLabel}) sürdüğü için şurup beslemesi kapalıdır; kat ve oğul kontrolü yapılır.` });
+      add(toIso(year, monthIdx, 15), { kind: 'stop', icon: '⛔', title: 'Mayıs Ortası — Doğal Nektar Dönemi', detail: 'Şeker şurubu verilmez.' });
+    } else if (adjIdx === 5 || adjIdx === 6) {
+      const mLabel = monthFloraNames || 'Ana Bal Akımı';
+      add(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', title: `${calLocName}: ${mLabel} — Tüm Besleme Kesildi`, detail: `Saf bal kalitesi için (${mLabel}) şeker şurubu ve kek kesinlikle verilmez.` });
+      add(toIso(year, monthIdx, 15), { kind: 'stop', icon: '⛔', title: 'Bal Akımı Ortası (Besleme Kapalı)', detail: 'Doğal nektar akımı devam etmektedir.' });
+    } else if (adjIdx === 7) {
+      add(toIso(year, monthIdx, 1), { kind: 'stop', icon: '⛔', title: 'Ağustos Hasat Dönemi — Şurup Verilmez', detail: 'Bal sağımı tamamlanana kadar besleme yapılmaz.' });
+      add(toIso(year, monthIdx, 18), { kind: 'feed', icon: '🍯', title: 'Hasat Sonrası 1:1 Teşvik Beslemesi Başlangıcı', detail: 'Sağım bittiyse kış arısı yetiştirmek için akşamüstü hafif 1:1 şurup başlanabilir.' });
+      add(toIso(year, monthIdx, 25), { kind: 'feed', icon: '🍯', title: 'Sonbahar Yavru Teşvik Beslemesi (1:1)', detail: 'Ana arının sonbahar yavrusu atmasını destekler.' });
+    } else if (adjIdx === 8) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍯', title: 'Sonbahar Kışlık Stok Beslemesi Başlangıcı (2:1)', detail: 'Hasat ve Varroa sonrası koyu (2:1) şurup ile kış stoğu doldurulmaya başlanır.' });
       for (let day = 4; day <= daysInMonth; day += 6) {
-        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '2:1 Stok Besleme Günü', detail: 'Kış stoğu tamamlama günü.' });
+        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: 'Sonbahar Stok Beslemesi Aralığı (2:1)', detail: 'Kış stoğu tamamlama günü.' });
       }
-    } else if (monthIdx === 9) {
+    } else if (adjIdx === 9) {
       for (let day = 4; day <= 22; day += 6) {
-        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: '2:1 Son Stok Beslemesi', detail: 'Kış stoğu tamamlama son günleri.' });
+        add(toIso(year, monthIdx, day), { kind: 'feed', icon: '🍯', title: 'Ekim: 2:1 Kışlık Stok Tamamlama', detail: 'Soğuklar bastırmadan kışlık bal stoğu tamamlanır.' });
       }
-      add(toIso(year, monthIdx, 25), { kind: 'stop', icon: '⛔', title: 'Sıvı Şurubu Kes (Bitiş Tarihi)', detail: 'Soğuklarda sadece acil durumda katı arı keki verilir.' });
-    } else if (monthIdx === 10 || monthIdx === 11) {
-      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Sadece Katı Kış Keki (Sıvı Şurup Yasak)', detail: 'Kışın sıvı şurup verilmez; gerekirse katı kek konur.' });
+      add(toIso(year, monthIdx, 25), { kind: 'stop', icon: '⛔', title: 'Sıvı Şurup Beslemesini Kesme Tarihi (Bitiş)', detail: 'Hava soğumadan tüm sıvı şurup kesilir; rutubet ve ishal önlenir.' });
+      add(toIso(year, monthIdx, 28), { kind: 'feed', icon: '🍰', title: 'Katı Kış Kekine Geçiş', detail: 'Sıvı şurup bittikten sonra gerekirse sadece katı kek kullanılır.' });
+    } else if (adjIdx === 10) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Kasım: Sadece Katı Kış Keki (Sıvı Şurup Yasak)', detail: 'Sıvı şurup tamamen kapalıdır; stoğu eksik kovana sadece katı kek/fondan konur.' });
+      add(toIso(year, monthIdx, 15), { kind: 'stop', icon: '❄️', title: 'Kış Salkımı Öncesi Son Stok Kontrolü', detail: 'Kovan ağırlığı elle yoklanır.' });
+    } else if (adjIdx === 11) {
+      add(toIso(year, monthIdx, 1), { kind: 'feed', icon: '🍰', title: 'Aralık: Sadece Acil Durumda Katı Kek', detail: 'Sıvı besleme kesinlikle yapılmaz; kovan gereksiz açılmaz.' });
+      add(toIso(year, monthIdx, 20), { kind: 'stop', icon: '❄️', title: 'Tam Kış Salkımı Dönemi', detail: 'Sadece dışarıdan ses/giriş deliği kontrolü yapılır.' });
     }
-    if (monthIdx >= 3 && monthIdx <= 5) {
-      add(toIso(year, monthIdx, 10), { kind: 'queen', icon: '👑', title: 'Doğal Ana Arı & Oğul Dönemi', detail: 'Ana memesi, bölme ve çiftleşme uçuşu dönemi.' });
+    if (adjIdx >= 3 && adjIdx <= 5) {
+      add(toIso(year, monthIdx, 10), { kind: 'queen', icon: '👑', title: 'Doğal Ana Arı Çıkma & Oğul Dönemi', detail: 'Koloni güçlenmesine bağlı ana memesi, bölme ve genç ana çiftleşme uçuşu dönemi.' });
     }
-    if (monthIdx >= 1 && monthIdx <= 8) {
-      add(toIso(year, monthIdx, 2), { kind: 'brood', icon: '🥚', title: 'Aktif Yavrulama Dönemi', detail: 'Kuluçka gelişimi ve polen stoğu takip edilir.' });
+    if (adjIdx >= 1 && adjIdx <= 8) {
+      add(toIso(year, monthIdx, 2), { kind: 'brood', icon: '🥚', title: adjIdx >= 2 && adjIdx <= 5 ? 'Yoğun Yavrulama Dönemi' : 'Aktif Yavrulama Dönemi', detail: 'Kuluçka gelişimi ve polen stoğu takip edilir.' });
+    }
+
+    // Seçili konuma özel çiçeklenme başlangıç & nektar kesim tarihleri
+    const prof = FL && typeof FL.resolveFloraProfile === 'function' ? FL.resolveFloraProfile(calSettings) : null;
+    if (prof && Array.isArray(prof.flowers)) {
+      prof.flowers.forEach((fl) => {
+        if (!fl || !fl.start) return;
+        const parts = String(fl.start).split('-').map(Number);
+        if (parts[0] !== monthIdx + 1) return;
+        const fDay = Math.min(daysInMonth, Math.max(1, parts[1] || 1));
+        const fIso = toIso(year, monthIdx, fDay);
+        const isHigh = /yüksek/i.test(String(fl.nectar || ''));
+        const existing = map[fIso] || [];
+        if (existing.some((m) => m.title && m.title.includes(fl.name))) return;
+        add(fIso, {
+          kind: isHigh ? 'stop' : 'feed',
+          icon: isHigh ? '⛔' : (fl.icon || '🌸'),
+          title: `${calLocName} — ${fl.name} Açılışı${isHigh ? ' (Şurubu Kes!)' : ''}`,
+          detail: `${fl.note || `${fl.name} çiçeklenmesi başlıyor.`} (Nektar: ${fl.nectar || 'Orta'}, Polen: ${fl.pollen || 'Orta'})`
+        });
+      });
     }
 
     (d.feedings || []).forEach((f) => {
@@ -1504,18 +1559,25 @@
     });
     (d.queenEvents || []).forEach((qe) => {
       if (!qe.date) return;
-      add(qe.date, { kind: 'queen', icon: '👑', title: `Ana Arı Olayı (${qe.eventType})`, detail: qe.note || '' });
+      const hive = (d.hives || []).find((h) => h.id === qe.hiveId);
+      const hName = hive ? hive.name : 'Kovan';
+      add(qe.date, { kind: 'queen', icon: '👑', title: `${hName}: ${qe.eventType}`, detail: qe.note || '' });
       if (qe.eventType === 'queen_cell') {
-        add(addDaysIso(qe.date, 6), { kind: 'queen', icon: '👑', title: 'Ana Arı Çıkış Dönemi', detail: 'Genç ana çıkışı beklenir.' });
-        add(addDaysIso(qe.date, 18), { kind: 'queen', icon: '👑', title: 'Yumurtlama Kontrolü', detail: 'Çiftleşme sonrası yumurta kontrolü.' });
+        add(addDaysIso(qe.date, 6), { kind: 'queen', icon: '👑', title: `${hName}: Ana Arı Çıkış Dönemi`, detail: 'Genç ana çıkışı beklenir.' });
+        add(addDaysIso(qe.date, 18), { kind: 'queen', icon: '👑', title: `${hName}: Çiftleşme & Yumurtlama Kontrolü`, detail: 'Çiftleşme sonrası yumurta kontrolü.' });
       } else if (qe.eventType === 'split') {
-        add(addDaysIso(qe.date, 11), { kind: 'queen', icon: '👑', title: 'Bölme Ana Arı Çıkışı', detail: 'Bölme kontrol günü.' });
+        add(addDaysIso(qe.date, 11), { kind: 'queen', icon: '👑', title: `${hName}: Bölme Ana Arı Çıkışı`, detail: 'Bölme kontrol günü.' });
+        add(addDaysIso(qe.date, 22), { kind: 'queen', icon: '👑', title: `${hName}: Bölme Yumurtlama Kontrolü`, detail: 'Günlük yumurta kontrolü yapın.' });
+      } else if (qe.eventType === 'fresh_egg') {
+        add(addDaysIso(qe.date, 16), { kind: 'queen', icon: '👑', title: `${hName}: Ana Arı Çıkış Günü`, detail: '3+5+8 kuralına göre yumurtadan 16. gün ana arı çıkar.' });
+        add(addDaysIso(qe.date, 21), { kind: 'brood', icon: '🥚', title: `${hName}: İşçi Arı Çıkışı (21. Gün)`, detail: 'Yavrulama döngüsü tamamlanır.' });
       }
     });
     (d.varroaLogs || []).forEach((v) => {
       if (!v.date) return;
-      add(v.date, { kind: 'stop', icon: '🩺', title: `Varroa (${v.method})`, detail: v.notes || '' });
-      if (v.nextDoseDate) add(v.nextDoseDate, { kind: 'stop', icon: '🔔', title: `Varroa Tekrar Dozu`, detail: v.method });
+      add(v.date, { kind: 'stop', icon: '🩺', title: `Varroa Uygulaması (${v.method})`, detail: v.notes || '' });
+      if (v.nextDoseDate) add(v.nextDoseDate, { kind: 'stop', icon: '🔔', title: `Varroa Tekrar Dozu (${v.method})`, detail: 'Planlanan tekrar uygulama günü.' });
+      if (v.withdrawalDays > 0) add(addDaysIso(v.date, Number(v.withdrawalDays)), { kind: 'brood', icon: '✅', title: `Kalıntı Arınma Süresi Bitişi (${v.method})`, detail: 'Bu tarihten itibaren bal hasadı güvenlidir.' });
     });
     (d.calendarEvents || []).forEach((ev) => {
       if (!ev.date) return;
@@ -1556,14 +1618,19 @@
     const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
     const evs = ((mState.data && mState.data.calendarEvents) || []).filter((e) => (e.date || '').startsWith(prefix)).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
+    const calS = (mState.data && mState.data.settings) || {};
+    const calLoc = calS.customLocationLabel || [calS.district, calS.city].filter(Boolean).join(', ') || 'Bölgeniz';
+    const curMFlora = FL && typeof FL.getMonthFloraItems === 'function' ? FL.getMonthFloraItems(calS, month + 1) : { items: [] };
+    const curFloraText = (curMFlora.items || []).map((f) => f.name).join(', ');
+    const adjIdx = getMobAdjustedPlanIndex(month);
     const mobFeedGuide = {
       0: '🍰 Ocak: Sıvı şurup verilmez; yalnızca stoğu azalan kovana katı kek.',
       1: '🍰🌾 Şubat: Kış keki devam, 15 Şubat sonrası polenli kek başlar, 28 Şubat biter.',
-      2: '🍯 Mart: 1 Mart’ta 1:1 teşvik şurubu başlar + polenli kek.',
-      3: '⛔ Nisan (Silivri/Marmara): 1–10 Nisan son hafif teşvik; 12–15 Nisan’da KANOLA açtığı için şurup KESİLİR!',
-      4: '⛔ Mayıs: Kanola sonu & Akasya akımı — Şurup beslemesi YAPILMAZ.',
-      5: '⛔ Haziran: Ihlamur & Ayçiçeği başlangıcı — Şurup/kek beslemesi yapılmaz.',
-      6: '⛔ Temmuz: Silivri Ayçiçeği Ana Bal Akımı — Şurup beslemesi yapılmaz, Temmuz sonu sağım.',
+      2: `🍯 Mart (${calLoc}): 1 Mart’ta 1:1 teşvik şurubu başlar (12°C üzeri akşamüstü)${curFloraText ? ` · Flora: ${curFloraText}` : ''}.`,
+      3: `⛔ Nisan (${calLoc}): ${curFloraText ? `Aktif flora (${curFloraText}) açtığında şurup beslemesi KESİLİR!` : '1–10 Nisan hafif teşvik; nektar açılınca şurup kesilir.'}`,
+      4: `⛔ Mayıs (${calLoc}): ${curFloraText || 'Doğal nektar'} akımı — Şurup beslemesi YAPILMAZ; kat ve oğul kontrolü.`,
+      5: `⛔ Haziran (${calLoc}): ${curFloraText || 'Yaz florası'} bal akımı — Şurup/kek beslemesi tamamen KESİKTİR.`,
+      6: `⛔ Temmuz (${calLoc}): ${curFloraText || 'Ana bal akımı'} — Şurup beslemesi yapılmaz, Temmuz sonu sağım.`,
       7: '🍯 Ağustos: Hasat sonrası 18 Ağustos’ta hafif 1:1 teşvik başlayabilir.',
       8: '🍯 Eylül: 1 Eylül’de 2:1 kışlık stok şurubu BAŞLAR.',
       9: '⛔ Ekim: 22 Ekim’e kadar 2:1 şurup; 25 Ekim’de sıvı şurup KESİLİR!',
@@ -1576,7 +1643,7 @@
         <div class="m-card-head">
           <div>
             <h3>📅 ${mState.calYearView ? `${year} Yıllık Takvim` : `${MOB_MONTHS[month]} ${year}`}</h3>
-            <div class="m-sub">Ay/yıl seçin veya güne dokunup not/hatırlatıcı ekleyin</div>
+            <div class="m-sub">📍 ${esc(calLoc)} · Güne dokunup not/hatırlatıcı ekleyin</div>
           </div>
           <div style="display:flex; gap:4px; flex-wrap:wrap;">
             <button type="button" class="m-btn m-btn-sm ${mState.calYearView ? 'm-btn-primary' : ''}" id="btnMobCalYearToggle">${mState.calYearView ? '📆 Aylık' : '🗓️ 12 Ay'}</button>
@@ -1613,7 +1680,7 @@
           ${MOB_MONTHS.map((mn, idx) => `<button type="button" class="m-btn m-btn-sm ${idx === month ? 'm-btn-primary' : ''}" style="padding:4px 2px; font-size:11px; min-height:28px;" data-mcal-month="${idx}">${esc(mn.slice(0, 3))}</button>`).join('')}
         </div>
         <div class="m-alert" style="margin:6px 0 8px; padding:7px 10px;">
-          <p style="margin:0; font-size:12px;">${esc(mobFeedGuide[month] || '')}</p>
+          <p style="margin:0; font-size:12px;">${esc(mobFeedGuide[adjIdx] || '')}</p>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:11px; margin-bottom:6px;">
           <span class="m-badge amber">🍯 Besleme</span>

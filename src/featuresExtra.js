@@ -1378,6 +1378,28 @@
       addMarker(toIso(year, monthIdx, 2), { kind: 'brood', icon: '🥚', short: 'Yavrulama', title: adjIdx >= 2 && adjIdx <= 5 ? 'Yoğun Yavrulama Dönemi' : 'Aktif Yavrulama Dönemi', detail: plan ? plan.summary : 'Kuluçka gelişimi aktif; yavru alanı ve polen stoğu takip edilmelidir.' });
     }
 
+    // 1B. Seçili konuma özel çiçeklenme başlangıç & nektar kesim tarihleri
+    const prof = FL && typeof FL.resolveFloraProfile === 'function' ? FL.resolveFloraProfile(calSettings) : null;
+    if (prof && Array.isArray(prof.flowers)) {
+      prof.flowers.forEach((fl) => {
+        if (!fl || !fl.start) return;
+        const parts = String(fl.start).split('-').map(Number);
+        if (parts[0] !== monthIdx + 1) return;
+        const fDay = Math.min(daysInMonth, Math.max(1, parts[1] || 1));
+        const fIso = toIso(year, monthIdx, fDay);
+        const isHigh = /yüksek/i.test(String(fl.nectar || ''));
+        const existing = map[fIso] || [];
+        if (existing.some((m) => m.short && m.short.includes(fl.name))) return;
+        addMarker(fIso, {
+          kind: isHigh ? 'stop' : 'feed',
+          icon: isHigh ? '⛔' : (fl.icon || '🌸'),
+          short: `${fl.name}${isHigh ? ' — Şurubu Kes!' : ' Açılışı'}`,
+          title: `${calLocName} — ${fl.name} Açılışı${isHigh ? ' (Şurubu Kes!)' : ''}`,
+          detail: `${fl.note || `${fl.name} çiçeklenmesi başlıyor.`} (Nektar: ${fl.nectar || 'Orta'}, Polen: ${fl.pollen || 'Orta'})`
+        });
+      });
+    }
+
     // 2. Kayıtlı Beslemeler & Sonraki Besleme Günü
     (data.feedings || []).forEach((f) => {
       if (!f.date) return;

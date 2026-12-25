@@ -243,6 +243,15 @@ async function testDesktopApp() {
   assert.ok(fs.readFileSync(path.join(rootDir, 'src', 'index.html'), 'utf8').includes('data-tab="flora"'), 'Desktop sidebar must include flora tab');
   assert.ok(floraNav !== null);
 
+  // Test desktop getCalendarDayMarkers reflects location-specific flora
+  const antalyaData = {
+    ...savedData,
+    settings: { ...savedData.settings, region: 'akdeniz', city: 'Antalya', district: 'Kaş', altitude: 'sahil' }
+  };
+  const antalyaMarchMarkers = sandbox.APIARY_EXTRA.getCalendarDayMarkers(antalyaData, 2026, 2, null, (m) => m);
+  const allMarchTitles = Object.values(antalyaMarchMarkers).flat().map((x) => `${x.short || ''} ${x.title || ''}`).join(' | ');
+  assert.ok(allMarchTitles.includes('Narenciye') && allMarchTitles.includes('Kaş'), 'Desktop calendar markers must include location-specific flower openings');
+
   console.log('PASS desktop app init, extracted modules, 3-5-8 submit, and reminder rules');
 }
 
@@ -277,7 +286,7 @@ async function testMobileApp() {
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
   assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.4'), 'Mobile home should display version v1.7.4');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.5'), 'Mobile home should display version v1.7.5');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
@@ -303,6 +312,22 @@ async function testMobileApp() {
   assert.ok(mobRaw.includes('openVoiceNoteAndStartRecording'), 'mobile.js must support voice note recording command');
   assert.ok(mobRaw.includes('openNotesScreenForWriting'), 'mobile.js must support opening notes writing screen');
   assert.ok(mobRaw.includes('toggleDrawerDarkTheme'), 'mobile.js must support drawer theme toggle');
+  assert.ok(!mobRaw.includes('Nisan (Silivri/Marmara)'), 'mobile.js calendar guide must not hardcode Silivri/Marmara');
+  assert.ok(mobRaw.includes('getMobAdjustedPlanIndex') && mobRaw.includes('getMonthFloraItems'), 'mobile.js calendar must use dynamic region/altitude and floraEngine');
+
+  // Test push alerts script uses dynamic location milestones instead of hardcoded Silivri
+  const { computePushAlerts } = require(path.join(rootDir, 'scripts', 'send-push-alerts.js'));
+  const pushAntalya = computePushAlerts({
+    settings: { region: 'akdeniz', city: 'Antalya', district: 'Kaş' },
+    hives: [],
+    calendarEvents: [],
+    queenEvents: [],
+    varroaLogs: [],
+    feedings: []
+  }, [], '2026-03-09');
+  assert.ok(pushAntalya.some((a) => a.title.includes('Kaş') && a.title.includes('Narenciye')), 'Push alerts must use selected location flora milestones');
+  assert.ok(!pushAntalya.some((a) => a.title.includes('Silivri')), 'Push alerts must not hardcode Silivri for Antalya location');
+
   console.log('PASS mobile app init & render');
 }
 
