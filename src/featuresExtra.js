@@ -1032,76 +1032,80 @@
       </div>
 
       <div class="sub-tab-panel ${activeSet === 'general' ? 'active' : ''}" data-subtab-panel-group="settings" data-subtab-panel="general">
-      <div class="card" style="margin-bottom:12px;">
-        <div class="card-header" style="margin-bottom:8px;">
-          <h3 class="card-title">⚙️ Arılık Bilgileri & Yedekleme</h3>
-          <span class="badge badge-gray">v${esc(state.appInfo.version)}</span>
-        </div>
-        <div class="form-grid" style="gap:10px;">
-          <div class="field"><label>Arılık Adı</label><input type="text" id="setApiaryName" value="${esc(s.apiaryName)}" /></div>
-          <div class="field"><label>Çıta Kapasitesi</label><input type="number" id="setCapacity" min="8" max="12" value="${Number(s.hiveFrameCapacity || 10)}" /></div>
-          <div class="field"><label>Muayene Aralığı (Gün)</label><input type="number" id="setIntervalDays" min="3" max="45" value="${Number(s.inspectionIntervalDays || 10)}" /></div>
-          <div class="field">
-            <label>Otomatik Yedekleme</label>
-            <select id="setAutoBackupEnabled">
-              <option value="true" ${s.autoBackupEnabled !== false ? 'selected' : ''}>Açık (Son 10 yedek)</option>
-              <option value="false" ${s.autoBackupEnabled === false ? 'selected' : ''}>Kapalı</option>
-            </select>
+      <div class="settings-top-pair">
+        <div class="card settings-compact-card">
+          <div class="card-header">
+            <h3 class="card-title">⚙️ Arılık Bilgileri & Yedekleme</h3>
+            <span class="badge badge-gray">v${esc(state.appInfo.version)}</span>
           </div>
-          <div class="field" style="grid-column:1 / -1;">
-            <label>🤖 Gemini API Anahtarı <span style="font-weight:500; color:#15803d;">(${s.geminiApiKey ? 'Özel anahtar aktif' : 'Yerleşik anahtar aktif'})</span></label>
-            <input type="password" id="setGeminiApiKey" value="${esc(s.geminiApiKey || '')}" placeholder="İsteğe bağlı kendi Gemini API anahtarınız..." />
+          <div class="form-grid settings-compact-grid">
+            <div class="field"><label>Arılık Adı</label><input type="text" id="setApiaryName" value="${esc(s.apiaryName)}" /></div>
+            <div class="field"><label>Çıta Kapasitesi</label><input type="number" id="setCapacity" min="8" max="12" value="${Number(s.hiveFrameCapacity || 10)}" /></div>
+            <div class="field"><label>Muayene Aralığı (Gün)</label><input type="number" id="setIntervalDays" min="3" max="45" value="${Number(s.inspectionIntervalDays || 10)}" /></div>
+            <div class="field">
+              <label>Otomatik Yedekleme</label>
+              <select id="setAutoBackupEnabled">
+                <option value="true" ${s.autoBackupEnabled !== false ? 'selected' : ''}>Açık (Son 10 yedek)</option>
+                <option value="false" ${s.autoBackupEnabled === false ? 'selected' : ''}>Kapalı</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>🤖 Gemini API Anahtarı <span style="font-weight:500; color:#15803d;">(${s.geminiApiKey ? 'Özel anahtar aktif' : 'Yerleşik anahtar aktif'})</span></label>
+              <input type="password" id="setGeminiApiKey" value="${esc(s.geminiApiKey || '')}" placeholder="İsteğe bağlı kendi Gemini API anahtarınız..." />
+            </div>
+          </div>
+          <div class="settings-compact-actions">
+            <button class="btn btn-primary btn-sm" id="btnSaveSettings">💾 Kaydet</button>
+            <button class="btn btn-green btn-sm" id="btnExportBackup">💾 Yedek Al</button>
+            <button class="btn btn-sm" id="btnImportBackup">📂 Geri Yükle</button>
+            <button class="btn btn-sm" id="btnRunAutoBackupNow">🛡️ Şimdi Yedekle</button>
+            <button class="btn btn-sm" id="btnOpenBackupFolder">📁 Klasör</button>
+            <button class="btn btn-danger btn-sm" id="btnResetDefaults">🔄 Sıfırla</button>
           </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-          <button class="btn btn-primary" id="btnSaveSettings">💾 Kaydet</button>
-          <button class="btn btn-green btn-sm" id="btnExportBackup">💾 Yedek Al</button>
-          <button class="btn btn-sm" id="btnImportBackup">📂 Geri Yükle</button>
-          <button class="btn btn-sm" id="btnRunAutoBackupNow">🛡️ Şimdi Yedekle</button>
-          <button class="btn btn-sm" id="btnOpenBackupFolder">📁 Klasör</button>
-          <button class="btn btn-danger btn-sm" id="btnResetDefaults">🔄 Sıfırla</button>
-        </div>
-      </div>
 
-      <div class="card" style="margin-bottom:12px;">
-        <div class="card-header" style="margin-bottom:8px;">
-          <h3 class="card-title">🌅 Gün Döngüsü & Hareket Hızı</h3>
-          <span class="badge badge-amber">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>
-        </div>
-        <div class="form-grid" style="gap:10px;">
-          <div class="field">
-            <label>Gündüz / Gece Döngüsü</label>
-            <select id="setDayNightEnabled">
-              <option value="true" ${s.dayNightCycleEnabled !== false ? 'selected' : ''}>Açık (Otomatik)</option>
-              <option value="false" ${s.dayNightCycleEnabled === false ? 'selected' : ''}>Kapalı</option>
-            </select>
+        <div class="card settings-compact-card">
+          <div class="card-header">
+            <h3 class="card-title">🌅 Gün Döngüsü & Hareket Hızı</h3>
+            <span class="badge badge-amber">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>
           </div>
-          <div class="field">
-            <label>Görünüm Modu</label>
-            <select id="setDayNightOverride">
-              <option value="auto" ${(s.dayNightOverride || 'auto') === 'auto' ? 'selected' : ''}>🕒 Otomatik</option>
-              <option value="day" ${s.dayNightOverride === 'day' ? 'selected' : ''}>☀️ Gündüz</option>
-              <option value="sunset" ${s.dayNightOverride === 'sunset' ? 'selected' : ''}>🌅 Akşamüstü</option>
-              <option value="night" ${s.dayNightOverride === 'night' ? 'selected' : ''}>🌙 Gece</option>
-            </select>
+          <div class="form-grid settings-compact-grid-3">
+            <div class="field">
+              <label>Gündüz / Gece</label>
+              <select id="setDayNightEnabled">
+                <option value="true" ${s.dayNightCycleEnabled !== false ? 'selected' : ''}>Açık (Otomatik)</option>
+                <option value="false" ${s.dayNightCycleEnabled === false ? 'selected' : ''}>Kapalı</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Görünüm Modu</label>
+              <select id="setDayNightOverride">
+                <option value="auto" ${(s.dayNightOverride || 'auto') === 'auto' ? 'selected' : ''}>🕒 Otomatik</option>
+                <option value="day" ${s.dayNightOverride === 'day' ? 'selected' : ''}>☀️ Gündüz</option>
+                <option value="sunset" ${s.dayNightOverride === 'sunset' ? 'selected' : ''}>🌅 Akşamüstü</option>
+                <option value="night" ${s.dayNightOverride === 'night' ? 'selected' : ''}>🌙 Gece</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Gece Cırcır Sesi</label>
+              <select id="setNightCrickets">
+                <option value="true" ${s.nightCricketsSound !== false ? 'selected' : ''}>Açık</option>
+                <option value="false" ${s.nightCricketsSound === false ? 'selected' : ''}>Kapalı</option>
+              </select>
+            </div>
+            <div class="field"><label>Gündüz</label><input type="time" id="setDayStart" value="${esc(s.dayStartHour || '08:00')}" /></div>
+            <div class="field"><label>Akşamüstü</label><input type="time" id="setSunsetStart" value="${esc(s.sunsetStartHour || '16:00')}" /></div>
+            <div class="field"><label>Gece</label><input type="time" id="setNightStart" value="${esc(s.nightStartHour || '19:00')}" /></div>
           </div>
-          <div class="field"><label>Gündüz</label><input type="time" id="setDayStart" value="${esc(s.dayStartHour || '08:00')}" /></div>
-          <div class="field"><label>Akşamüstü</label><input type="time" id="setSunsetStart" value="${esc(s.sunsetStartHour || '16:00')}" /></div>
-          <div class="field"><label>Gece</label><input type="time" id="setNightStart" value="${esc(s.nightStartHour || '19:00')}" /></div>
-          <div class="field">
-            <label>Gece Cırcır Sesi</label>
-            <select id="setNightCrickets">
-              <option value="true" ${s.nightCricketsSound !== false ? 'selected' : ''}>Açık</option>
-              <option value="false" ${s.nightCricketsSound === false ? 'selected' : ''}>Kapalı</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Kritik Uyarı Hızı: <strong id="setTickerSpeedVal">${Number(s.tickerSpeedSec || 78)} sn</strong></label>
-            <input type="range" id="setTickerSpeedRange" min="30" max="150" step="4" value="${Number(s.tickerSpeedSec || 78)}" />
-          </div>
-          <div class="field">
-            <label>Arı Hareket Hızı: <strong id="setBeeSpeedVal">${Number(s.beeSpeedMultiplier || 1).toFixed(1)}x</strong></label>
-            <input type="range" id="setBeeSpeedRange" min="0.4" max="2.2" step="0.1" value="${Number(s.beeSpeedMultiplier || 1)}" />
+          <div class="form-grid settings-compact-grid" style="margin-top:8px;">
+            <div class="field">
+              <label>Kritik Uyarı Hızı: <strong id="setTickerSpeedVal">${Number(s.tickerSpeedSec || 78)} sn</strong></label>
+              <input type="range" id="setTickerSpeedRange" min="30" max="150" step="4" value="${Number(s.tickerSpeedSec || 78)}" />
+            </div>
+            <div class="field">
+              <label>Arı Hareket Hızı: <strong id="setBeeSpeedVal">${Number(s.beeSpeedMultiplier || 1).toFixed(1)}x</strong></label>
+              <input type="range" id="setBeeSpeedRange" min="0.4" max="2.2" step="0.1" value="${Number(s.beeSpeedMultiplier || 1)}" />
+            </div>
           </div>
         </div>
       </div>
