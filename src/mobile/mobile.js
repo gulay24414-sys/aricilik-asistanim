@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.5';
+  const MOBILE_VERSION = '1.7.6';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -378,8 +378,19 @@
   }
 
   function saveLocal() {
-    localStorage.setItem(DATA_KEY, JSON.stringify(mState.data));
-    localStorage.setItem(QUEUE_KEY, JSON.stringify(mState.queue));
+    try {
+      localStorage.setItem(DATA_KEY, JSON.stringify(mState.data));
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(mState.queue));
+    } catch (_quotaErr) {
+      // Ses dosyaları localStorage kotasını doldurursa yalnızca ses verisini buda; metin/kuyruk asla kaybolmasın
+      try {
+        if (mState.data && Array.isArray(mState.data.voiceNotes)) {
+          mState.data.voiceNotes = mState.data.voiceNotes.map((v, idx) => (idx > 4 && v && v.audioDataUrl ? { ...v, audioDataUrl: '' } : v));
+        }
+        localStorage.setItem(DATA_KEY, JSON.stringify(mState.data));
+        localStorage.setItem(QUEUE_KEY, JSON.stringify(mState.queue));
+      } catch (_e2) {}
+    }
     updateHeaderBadges();
   }
 
@@ -397,6 +408,7 @@
       feedings: [],
       varroaLogs: [],
       queenEvents: [],
+      calendarEvents: [],
       voiceNotes: [],
       generalNotes: [],
       hivesPatch: [],
@@ -414,6 +426,34 @@
     return payload;
   }
 
+  function applyQueuedPayloadToData(baseData, payload) {
+    const next = JSON.parse(JSON.stringify(baseData && typeof baseData === 'object' ? baseData : {}));
+    const mergeById = (arr, incoming) => {
+      const list = Array.isArray(arr) ? [...arr] : [];
+      for (const item of incoming) {
+        if (!item || !item.id) continue;
+        const idx = list.findIndex((x) => x.id === item.id);
+        if (idx >= 0) list[idx] = { ...list[idx], ...item };
+        else list.unshift(item);
+      }
+      return list;
+    };
+    ['inspections', 'feedings', 'varroaLogs', 'queenEvents', 'calendarEvents', 'voiceNotes', 'generalNotes', 'tasks'].forEach((k) => {
+      if (Array.isArray(payload[k]) && payload[k].length > 0) next[k] = mergeById(next[k], payload[k]);
+    });
+    if (payload.settingsPatch) next.settings = { ...(next.settings || {}), ...payload.settingsPatch };
+    if (Array.isArray(payload.hivesPatch) && payload.hivesPatch.length > 0) {
+      next.hives = mergeById(next.hives, payload.hivesPatch);
+    }
+    if (Array.isArray(payload.deletedIds) && payload.deletedIds.length > 0) {
+      const delSet = new Set(payload.deletedIds);
+      ['inspections', 'feedings', 'varroaLogs', 'queenEvents', 'calendarEvents', 'voiceNotes', 'generalNotes', 'tasks'].forEach((k) => {
+        if (Array.isArray(next[k])) next[k] = next[k].filter((x) => !delSet.has(x.id));
+      });
+    }
+    return next;
+  }
+
   async function syncWithDesktop(silent = false) {
     if (mState.syncing) return false;
     mState.syncing = true;
@@ -427,8 +467,18 @@
     const syncViaCloud = async () => {
       if (!CS.isConfigured || !CS.isConfigured(cloudCfg)) return false;
       if (mState.queue.length > 0 && CS.pushToSupabase) {
-        const pr = await CS.pushToSupabase(cloudCfg, mState.data);
+        let mergedData = mState.data;
+        if (CS.pullFromSupabase) {
+          try {
+            const remote = await CS.pullFromSupabase(cloudCfg);
+            if (remote && remote.ok && remote.data && typeof remote.data === 'object') {
+              mergedData = applyQueuedPayloadToData(remote.data, buildSyncPayload());
+            }
+          } catch (_e) {}
+        }
+        const pr = await CS.pushToSupabase(cloudCfg, mergedData);
         if (pr && pr.ok) {
+          mState.data = mergedData;
           mState.queue = [];
           mState.lastSync = new Date().toISOString();
           saveLocal();
@@ -756,6 +806,11 @@
       }
     }
 
+    // 7B. Kovan Geçmişinden Öğrenen Akıllı Uyarılar
+    if (U && typeof U.computeHistorySmartAlerts === 'function') {
+      U.computeHistorySmartAlerts(d).forEach((sa) => alerts.push(sa));
+    }
+
     const seenMap = (() => {
       try { return JSON.parse(localStorage.getItem('aricilik_mob_alert_seen') || '{}'); } catch (_e) { return {}; }
     })();
@@ -903,6 +958,22 @@
           <button type="button" class="m-btn" id="btnMobVoiceNote">🎙️ Sesli Not</button>
           <button type="button" class="m-btn" id="btnMobShowQr">📷 QR Kodu</button>
           <button type="button" class="m-btn" id="btnMobFlag">🚩 Bayrak</button>
+        </div>
+      </div>
+
+      <div class="m-card" style="border:1.5px solid #f59e0b;">
+        <div class="m-card-head" style="margin-bottom:4px;">
+          <div>
+            <h3>⚡ Saha Modu — Tek Dokunuş Hızlı Kontrol</h3>
+            <div class="m-sub">Eldivenle tek dokunuşta tarih-saat damgalı muayene kaydı</div>
+          </div>
+        </div>
+        <div class="m-field-grid">
+          <button type="button" class="m-field-btn" data-saha-action="brood" data-saha-hive="${esc(hive.id)}">🥚 Yavru Var</button>
+          <button type="button" class="m-field-btn" data-saha-action="queen" data-saha-hive="${esc(hive.id)}">👑 Ana Görüldü</button>
+          <button type="button" class="m-field-btn" data-saha-action="super" data-saha-hive="${esc(hive.id)}">🍯 Bal / Kat Eklendi</button>
+          <button type="button" class="m-field-btn" data-saha-action="varroa" data-saha-hive="${esc(hive.id)}">🩺 Varroa İlacı Verildi</button>
+          <button type="button" class="m-field-btn span2" data-saha-action="feed" data-saha-hive="${esc(hive.id)}">🥣 Besleme Yapıldı</button>
         </div>
       </div>
 
@@ -1819,6 +1890,43 @@
       </div>
 
       <div id="mobAnalysisResultCard" style="display:none;"></div>
+
+      ${(() => {
+        const cmp = U && typeof U.computeYearlyComparison === 'function' ? U.computeYearlyComparison(mState.data, FL) : null;
+        if (!cmp) return '';
+        const valOrWait = (v, unit = '') => (v == null || v === 0 ? '<span class="m-sub">Veri bekleniyor</span>' : `<strong>${esc(v)}${unit}</strong>`);
+        return `
+          <div class="m-card">
+            <div class="m-card-head" style="margin-bottom:4px;">
+              <div>
+                <h3>📊 Geçen Yıl vs. Bu Yıl</h3>
+                <div class="m-sub">Aynı dönem karşılaştırması (${esc(cmp.periodLabel)})</div>
+              </div>
+            </div>
+            <div class="m-cmp-grid">
+              <div class="m-cmp-head">Gösterge</div>
+              <div class="m-cmp-head">${cmp.lastYear}</div>
+              <div class="m-cmp-head">${cmp.thisYear}</div>
+
+              <div class="m-cmp-cell">🌸 Çiçeklenme</div>
+              <div class="m-cmp-cell">${esc(cmp.floraStartPrevious)}</div>
+              <div class="m-cmp-cell"><strong>${esc(cmp.floraStartCurrent)}</strong></div>
+
+              <div class="m-cmp-cell">🪵 Ort. Çıta</div>
+              <div class="m-cmp-cell">${valOrWait(cmp.previous.avgFrames)}</div>
+              <div class="m-cmp-cell">${valOrWait(cmp.current.avgFrames)}</div>
+
+              <div class="m-cmp-cell">🍯 Şurup / Besleme</div>
+              <div class="m-cmp-cell">${valOrWait(cmp.previous.totalFeedAmount, ' L/kg')}</div>
+              <div class="m-cmp-cell">${valOrWait(cmp.current.totalFeedAmount, ' L/kg')}</div>
+
+              <div class="m-cmp-cell">🥇 Bal Verimi</div>
+              <div class="m-cmp-cell">${valOrWait(cmp.previous.totalHoneyKg, ' kg')}</div>
+              <div class="m-cmp-cell">${valOrWait(cmp.current.totalHoneyKg, ' kg')}</div>
+            </div>
+          </div>
+        `;
+      })()}
     `;
   }
 
@@ -1998,14 +2106,40 @@
     `;
   }
 
-  function getDismissedAlertSet() {
+  function getDeletedAlertSet() {
     try {
-      const raw = localStorage.getItem('aricilik_mob_dismissed_alerts');
-      return new Set(raw ? JSON.parse(raw) : []);
+      const raw = localStorage.getItem('aricilik_mob_deleted_alerts');
+      const arr = raw ? JSON.parse(raw) : [];
+      const dataArr = (mState.data && Array.isArray(mState.data.deletedAlertKeys)) ? mState.data.deletedAlertKeys : [];
+      return new Set([...arr, ...dataArr]);
     } catch (_e) { return new Set(); }
   }
-  function saveDismissedAlertSet(setObj) {
-    try { localStorage.setItem('aricilik_mob_dismissed_alerts', JSON.stringify([...setObj].slice(-100))); } catch (_e) {}
+  function saveDeletedAlertSet(setObj) {
+    const arr = [...setObj].slice(-200);
+    try { localStorage.setItem('aricilik_mob_deleted_alerts', JSON.stringify(arr)); } catch (_e) {}
+    if (mState.data) {
+      mState.data.deletedAlertKeys = arr;
+      saveLocal();
+    }
+  }
+  function getReadAlertSet() {
+    try {
+      const raw = localStorage.getItem('aricilik_mob_read_alerts');
+      const arr = raw ? JSON.parse(raw) : [];
+      const dataArr = (mState.data && Array.isArray(mState.data.readAlertKeys)) ? mState.data.readAlertKeys : [];
+      return new Set([...arr, ...dataArr]);
+    } catch (_e) { return new Set(); }
+  }
+  function saveReadAlertSet(setObj) {
+    const arr = [...setObj].slice(-200);
+    try { localStorage.setItem('aricilik_mob_read_alerts', JSON.stringify(arr)); } catch (_e) {}
+    if (mState.data) {
+      mState.data.readAlertKeys = arr;
+      saveLocal();
+    }
+  }
+  function getDismissedAlertSet() {
+    return new Set([...getReadAlertSet(), ...getDeletedAlertSet()]);
   }
 
   function urlBase64ToUint8Array(base64String) {
@@ -2092,8 +2226,11 @@
 
   function renderAlertsTab() {
     const allAlerts = computeReminders();
-    const dismissed = getDismissedAlertSet();
-    const alerts = allAlerts.filter((a) => !dismissed.has(a.title));
+    const deletedSet = getDeletedAlertSet();
+    const readSet = getReadAlertSet();
+    const nonDeleted = allAlerts.filter((a) => !deletedSet.has(a.title));
+    const unreadAlerts = nonDeleted.filter((a) => !readSet.has(a.title));
+    const readAlerts = nonDeleted.filter((a) => readSet.has(a.title));
     return `
       ${!isStandaloneApp() && !mState.installDismissed ? `
         <div class="m-card" style="background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #f59e0b;">
@@ -2115,8 +2252,8 @@
       <div class="m-card">
         <div class="m-card-head">
           <div>
-            <h3>🔔 Biyolojik Takvim & Otomatik Uyarılar</h3>
-            <div class="m-sub">Görüldü yapmak için uyarıyı sağa/sola kaydırın veya ✓ Görüldü'ye basın</div>
+            <h3>🔔 Biyolojik Takvim & Otomatik Uyarılar (${unreadAlerts.length})</h3>
+            <div class="m-sub">Okundu için ✓ Okundu (veya kaydırın), kalıcı kaldırmak için 🗑️ Sil'e basın</div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="m-btn m-btn-sm" id="btnEnableMobNotify">${mState.pushStatus === 'active' ? '🔔 Aktif' : 'Bildirim İzni'}</button>
@@ -2125,17 +2262,39 @@
         <div style="margin-top:6px; font-size:11.5px; color:var(--muted);">
           Arka plan bildirimi: <strong>${esc(getPushStatusLabel())}</strong>
         </div>
-        ${dismissed.size > 0 ? `<button type="button" class="m-btn m-btn-sm" id="btnResetDismissedAlerts" style="margin-top:6px;">↺ Görülen Uyarıları Tekrar Göster (${dismissed.size})</button>` : ''}
       </div>
-      ${alerts.length === 0 ? '<div class="m-card"><p>Şu an acil hatırlatma veya uyarı yok. Her şey yolunda!</p></div>' : alerts.map((a) => `
+      ${unreadAlerts.length === 0 ? '<div class="m-card"><p>Şu an okunmamış uyarı yok. Her şey yolunda!</p></div>' : unreadAlerts.map((a) => `
         <div class="m-alert ${a.level === 'danger' ? 'danger' : ''}" data-swipe-alert="${esc(a.title)}" style="transition:transform 0.18s ease, opacity 0.18s ease;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-            <h4 style="margin:0;">${esc(a.title)}</h4>
-            <button type="button" class="m-btn m-btn-sm m-btn-red" data-dismiss-alert="${esc(a.title)}" style="padding:2px 7px; font-size:11px; min-height:24px; flex-shrink:0;">🗑️ Sil</button>
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+            <h4 style="margin:0; flex:1;">${esc(a.title)}</h4>
+            <div style="display:flex; gap:4px; flex-shrink:0;">
+              <button type="button" class="m-btn m-btn-sm" data-read-alert="${esc(a.title)}" style="padding:2px 7px; font-size:11px; min-height:24px;">✓ Okundu</button>
+              <button type="button" class="m-btn m-btn-sm m-btn-red" data-delete-alert="${esc(a.title)}" style="padding:2px 7px; font-size:11px; min-height:24px;">🗑️ Sil</button>
+            </div>
           </div>
           <p style="margin-top:4px;">${esc(a.text)}</p>
         </div>
       `).join('')}
+
+      ${readAlerts.length > 0 ? `
+        <details class="m-card" style="margin-top:10px;">
+          <summary style="cursor:pointer; font-weight:800; font-size:13.5px;">✓ Okunmuş Bildirimler (${readAlerts.length})</summary>
+          <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+            ${readAlerts.map((a) => `
+              <div class="m-alert" style="opacity:0.78;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+                  <h4 style="margin:0; flex:1;">${esc(a.title)}</h4>
+                  <div style="display:flex; gap:4px; flex-shrink:0;">
+                    <button type="button" class="m-btn m-btn-sm" data-unread-alert="${esc(a.title)}" style="padding:2px 6px; font-size:10.5px; min-height:22px;">↺ Okunmadı</button>
+                    <button type="button" class="m-btn m-btn-sm m-btn-red" data-delete-alert="${esc(a.title)}" style="padding:2px 6px; font-size:10.5px; min-height:22px;">🗑️ Sil</button>
+                  </div>
+                </div>
+                <p style="margin-top:4px;">${esc(a.text)}</p>
+              </div>
+            `).join('')}
+          </div>
+        </details>
+      ` : ''}
     `;
   }
 
@@ -2674,10 +2833,21 @@
             } catch (_e) {}
           }
           const finalTranscript = (liveVoiceTranscript || aiTrans || typedText || 'Sesli saha notu').trim();
+          const hivesList = mState.data.hives || [];
+          const detected = U && typeof U.detectHiveFromTranscript === 'function'
+            ? U.detectHiveFromTranscript(finalTranscript, hivesList)
+            : { hive: null, matched: false };
+          const explicitSelect = document.getElementById('voiceHiveSelect') ? document.getElementById('voiceHiveSelect').value : '';
+          const targetHive = detected.matched
+            ? detected.hive
+            : (explicitSelect ? hivesList.find((x) => x.id === explicitSelect) : (mState.selectedHiveId ? hivesList.find((x) => x.id === mState.selectedHiveId) : null));
+          const resolvedHiveId = targetHive ? targetHive.id : '';
+          const nowIso = new Date().toISOString();
+
           const item = {
             id: `voice-${Date.now()}`,
-            hiveId,
-            createdAt: new Date().toISOString(),
+            hiveId: resolvedHiveId,
+            createdAt: nowIso,
             transcript: finalTranscript,
             audioDataUrl: reader.result
           };
@@ -2685,23 +2855,67 @@
           mState.data.voiceNotes.unshift(item);
           queueMutation('voiceNotes', item);
 
-          if (!Array.isArray(mState.data.generalNotes)) mState.data.generalNotes = [];
-          const hiveObj = (mState.data.hives || []).find((x) => x.id === hiveId);
-          const nowIso = new Date().toISOString();
-          const gn = {
-            id: `gn-${Date.now()}`,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-            category: 'Sesli Not Çevirisi',
-            title: `${hiveObj ? hiveObj.name + ' — ' : ''}Sesli Not`,
-            body: finalTranscript
-          };
-          mState.data.generalNotes.unshift(gn);
-          queueMutation('generalNotes', gn);
+          if (targetHive) {
+            if (!Array.isArray(mState.data.inspections)) mState.data.inspections = [];
+            const inspItem = {
+              id: `insp-v-${Date.now()}`,
+              hiveId: targetHive.id,
+              date: todayIso(),
+              notes: `[Sesli Not] ${finalTranscript}`
+            };
+            mState.data.inspections.unshift(inspItem);
+            queueMutation('inspections', inspItem);
+          } else {
+            if (!Array.isArray(mState.data.generalNotes)) mState.data.generalNotes = [];
+            const gn = {
+              id: `gn-${Date.now()}`,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              category: 'Sesli Not Çevirisi',
+              title: 'Sesli Not (Genel)',
+              body: finalTranscript
+            };
+            mState.data.generalNotes.unshift(gn);
+            queueMutation('generalNotes', gn);
+          }
 
           saveLocal();
           render();
-          showToast('Sesli not hem ses hem yazılı not olarak kaydedildi!');
+          if (targetHive) {
+            showToast(`🎙️ "${targetHive.name}" algılandı ve kovan geçmişine kaydedildi!`);
+          } else if (hivesList.length > 0) {
+            openModal('🎙️ Kovan Seç veya Genel Not Olarak Bırak', `
+              <p class="m-sub" style="margin-bottom:8px;">Metinde net bir kovan adı bulunamadı: <strong>"${esc(finalTranscript)}"</strong></p>
+              <div class="m-field">
+                <label>İlgili Kovanı Seçin (İsteğe Bağlı)</label>
+                <select id="voicePickHiveSel">
+                  <option value="">Genel Not Olarak Kalsın</option>
+                  ${hivesList.map((h) => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}
+                </select>
+              </div>
+              <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnVoicePickSave">✓ Onayla</button>
+            `);
+            const pickBtn = document.getElementById('btnVoicePickSave');
+            if (pickBtn) {
+              pickBtn.onclick = () => {
+                const pickedId = document.getElementById('voicePickHiveSel') ? document.getElementById('voicePickHiveSel').value : '';
+                if (pickedId) {
+                  item.hiveId = pickedId;
+                  queueMutation('voiceNotes', item);
+                  if (!Array.isArray(mState.data.inspections)) mState.data.inspections = [];
+                  const insp = { id: `insp-v-${Date.now()}`, hiveId: pickedId, date: todayIso(), notes: `[Sesli Not] ${finalTranscript}` };
+                  mState.data.inspections.unshift(insp);
+                  queueMutation('inspections', insp);
+                  saveLocal();
+                  showToast('Sesli not seçilen kovana bağlandı!');
+                }
+                closeModal();
+                render();
+              };
+            }
+          } else {
+            showToast('Sesli not genel notlara kaydedildi!');
+          }
         };
         reader.readAsDataURL(blob);
       };
@@ -3078,14 +3292,109 @@
       };
     });
 
-    document.querySelectorAll('[data-dismiss-alert]').forEach((btn) => {
+    document.querySelectorAll('[data-saha-action]').forEach((btn) => {
       btn.onclick = () => {
-        const key = btn.getAttribute('data-dismiss-alert');
-        const setObj = getDismissedAlertSet();
-        setObj.add(key);
-        saveDismissedAlertSet(setObj);
+        const act = btn.getAttribute('data-saha-action');
+        const hId = btn.getAttribute('data-saha-hive');
+        const hive = (mState.data && mState.data.hives || []).find((h) => h.id === hId);
+        if (!hive) return;
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const labels = {
+          brood: 'Yavru Var',
+          queen: 'Ana Görüldü',
+          super: 'Bal / Kat Eklendi',
+          varroa: 'Varroa İlacı Verildi',
+          feed: 'Besleme Yapıldı'
+        };
+        const label = labels[act] || act;
+        const today = todayIso();
+        const insp = {
+          id: `insp-saha-${Date.now()}`,
+          hiveId: hive.id,
+          date: today,
+          timestamp: now.toISOString(),
+          quickAction: act,
+          freshEggs: act === 'brood',
+          queenSeen: act === 'queen',
+          notes: `[Saha Modu] ${label} (${formatTr(today)} ${timeStr})`
+        };
+        if (!Array.isArray(mState.data.inspections)) mState.data.inspections = [];
+        mState.data.inspections.unshift(insp);
+        queueMutation('inspections', insp);
+
+        hive.lastInspection = today;
+        if (act === 'super' && Number(hive.stories || 1) < 2) {
+          hive.stories = 2;
+        }
+        queueMutation('hivesPatch', { id: hive.id, lastInspection: today, stories: hive.stories });
+
+        if (act === 'varroa') {
+          const vItem = {
+            id: `var-saha-${Date.now()}`,
+            hiveId: hive.id,
+            date: today,
+            method: 'Saha Hızlı Kayıt',
+            withdrawalDays: 14,
+            repeatDays: 0,
+            notes: `Saha Modu ile kaydedildi (${timeStr})`
+          };
+          if (!Array.isArray(mState.data.varroaLogs)) mState.data.varroaLogs = [];
+          mState.data.varroaLogs.unshift(vItem);
+          queueMutation('varroaLogs', vItem);
+        } else if (act === 'feed') {
+          const fItem = {
+            id: `feed-saha-${Date.now()}`,
+            hiveId: hive.id,
+            date: today,
+            type: 'Hızlı Besleme',
+            amount: '1 L',
+            nextDays: 0
+          };
+          if (!Array.isArray(mState.data.feedings)) mState.data.feedings = [];
+          mState.data.feedings.unshift(fItem);
+          queueMutation('feedings', fItem);
+        }
+
+        saveLocal();
         render();
-        showToast('Uyarı görüldü olarak işaretlendi.');
+        showToast(`✅ ${hive.name}: ${label} (${timeStr}) kaydedildi!`);
+      };
+    });
+
+    document.querySelectorAll('[data-read-alert]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute('data-read-alert');
+        const setObj = getReadAlertSet();
+        setObj.add(key);
+        saveReadAlertSet(setObj);
+        render();
+        showToast('Bildirim okunmuşlara taşındı.');
+      };
+    });
+    document.querySelectorAll('[data-unread-alert]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute('data-unread-alert');
+        const setObj = getReadAlertSet();
+        setObj.delete(key);
+        saveReadAlertSet(setObj);
+        render();
+        showToast('Bildirim okunmamışlara geri alındı.');
+      };
+    });
+    document.querySelectorAll('[data-delete-alert]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute('data-delete-alert');
+        const delSet = getDeletedAlertSet();
+        delSet.add(key);
+        saveDeletedAlertSet(delSet);
+        const readSet = getReadAlertSet();
+        if (readSet.has(key)) {
+          readSet.delete(key);
+          saveReadAlertSet(readSet);
+        }
+        render();
+        showToast('Bildirim kalıcı olarak silindi.');
       };
     });
     document.querySelectorAll('[data-swipe-alert]').forEach((card) => {
@@ -3105,11 +3414,11 @@
       card.addEventListener('touchend', () => {
         if (Math.abs(curX) >= 70) {
           const key = card.getAttribute('data-swipe-alert');
-          const setObj = getDismissedAlertSet();
+          const setObj = getReadAlertSet();
           setObj.add(key);
-          saveDismissedAlertSet(setObj);
+          saveReadAlertSet(setObj);
           render();
-          showToast('Uyarı kaydırılarak görüldü yapıldı.');
+          showToast('Bildirim okunmuşlara taşındı.');
         } else {
           card.style.transform = '';
           card.style.opacity = '';

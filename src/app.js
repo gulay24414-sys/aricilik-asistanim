@@ -1938,8 +1938,32 @@
   function renderYieldAndWinter() {
     const checkedMap = state.data.winterChecklist || {};
     const doneCount = K.WINTER_CHECKLIST.filter((item) => Boolean(checkedMap[item.id])).length;
+    const cmp = U && typeof U.computeYearlyComparison === 'function' ? U.computeYearlyComparison(state.data, FL) : null;
+    const cmpCell = (v, unit = '') => (v == null || v === 0 ? '<span style="color:var(--text-muted);">Veri bekleniyor</span>' : `<strong>${escapeHtml(v)}${unit}</strong>`);
 
     return `
+      ${cmp ? `
+        <div class="card card-soft" style="margin-bottom:14px;">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">📊 Geçen Yıl vs. Bu Yıl Karşılaştırması</h3>
+              <span style="font-size:12px; color:var(--text-muted);">Aynı dönem (${escapeHtml(cmp.periodLabel)}) çiçeklenme, çıta, besleme ve bal verimi</span>
+            </div>
+          </div>
+          <table class="data-table" style="width:100%; margin-top:6px;">
+            <thead>
+              <tr><th>Gösterge</th><th>${cmp.lastYear}</th><th>${cmp.thisYear}</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>🌸 Çiçeklenme Başlangıcı</td><td>${escapeHtml(cmp.floraStartPrevious)}</td><td><strong>${escapeHtml(cmp.floraStartCurrent)}</strong></td></tr>
+              <tr><td>🪵 Ortalama Çıta Sayısı</td><td>${cmpCell(cmp.previous.avgFrames)}</td><td>${cmpCell(cmp.current.avgFrames)}</td></tr>
+              <tr><td>🍯 Verilen Şurup / Besleme</td><td>${cmpCell(cmp.previous.totalFeedAmount, ' L/kg')}</td><td>${cmpCell(cmp.current.totalFeedAmount, ' L/kg')}</td></tr>
+              <tr><td>🥇 Bal Verimi</td><td>${cmpCell(cmp.previous.totalHoneyKg, ' kg')}</td><td>${cmpCell(cmp.current.totalHoneyKg, ' kg')}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
+
       ${E && typeof E.renderHiveScaleCard === 'function' ? E.renderHiveScaleCard(state) : ''}
 
       <div class="grid-2">
@@ -3525,53 +3549,46 @@
     const bar = document.getElementById('newsTickerBar');
     const lbl = document.getElementById('newsTickerLabel');
     const track = document.getElementById('newsTickerTrack');
-    if (!track) return;
-    const tickerItems = [];
+    if (!track || !bar) return;
 
-    const activeAlerts = state.data ? getActiveDesktopAlerts().filter((a) => a.type === 'danger' || a.type === 'amber' || a.category) : [];
-
-    if (activeAlerts.length > 0) {
-      if (bar) bar.classList.add('has-alerts');
-      if (lbl) lbl.textContent = '🚨 UYARI & HATIRLATMA';
-      activeAlerts.forEach((a) => {
-        tickerItems.push({ label: '🔔 UYARI', title: `${a.title} — ${a.text}`, tab: 'alerts' });
-      });
-    } else {
-      if (bar) bar.classList.remove('has-alerts');
-      if (lbl) lbl.textContent = '📢 HİBE & MEVZUAT';
-      (state.grantUpdates || []).slice(0, 6).forEach((g) => {
-        tickerItems.push({ label: '🏛️ HİBE', title: g.title, url: g.link, tab: 'grants' });
-      });
-      (state.legalUpdates || []).slice(0, 6).forEach((l) => {
-        tickerItems.push({ label: '⚖️ MEVZUAT', title: l.title, url: l.link, tab: 'guide_legal' });
-      });
-
-      if (tickerItems.length === 0) {
-        tickerItems.push(
-          { label: '🏛️ HİBE', title: 'TAB ve Arıcılar Birliği üyelerine yıllık arılı kovan desteklemeleri ve genç/kadın arıcı ek katsayıları için AKS kayıtlarınızı güncel tutun.', tab: 'grants' },
-          { label: '⚖️ MEVZUAT', title: 'Arıcılık Yönetmeliği gereği 55×95 mm sarı plastik kovan plakası ve gezginci arıcılık nakil belgesi zorunludur.', tab: 'guide_legal' },
-          { label: '⚖️ BAL TEBLİĞİ', title: 'Türk Gıda Kodeksi Bal Tebliği: Nem en fazla %20, HMF en fazla 40 mg/kg, Diastaz en az 8 olmalıdır.', tab: 'guide_products' }
-        );
-      }
+    // Yalnızca doğrudan kovan sağlığını / güvenliğini tehdit eden kritik (danger) uyarılarda görünür
+    const criticalAlerts = state.data ? getActiveDesktopAlerts().filter((a) => a.type === 'danger') : [];
+    if (criticalAlerts.length === 0) {
+      bar.classList.remove('has-alerts', 'ticker-visible');
+      bar.style.display = 'none';
+      track.innerHTML = '';
+      state._lastTickerCriticalSig = '';
+      return;
     }
 
-    track.innerHTML = tickerItems.map((it, idx) => `
-      <span class="ticker-item" data-ticker-idx="${idx}" data-ticker-url="${escapeHtml(it.url || '')}" data-ticker-tab="${escapeHtml(it.tab || '')}">
-        <span class="badge ${it.label.includes('HİBE') ? 'badge-green' : 'badge-amber'}">${escapeHtml(it.label)}</span>
-        <span>${escapeHtml(it.title)}</span>
+    const sig = criticalAlerts.map((a) => a.title).join('|');
+    if (sig === state._lastTickerCriticalSig) return;
+    state._lastTickerCriticalSig = sig;
+
+    bar.classList.add('has-alerts', 'ticker-visible');
+    bar.style.display = 'flex';
+    if (lbl) lbl.textContent = '🚨 KRİTİK UYARI';
+
+    track.innerHTML = criticalAlerts.map((a, idx) => `
+      <span class="ticker-item" data-ticker-idx="${idx}" data-ticker-tab="alerts">
+        <span class="badge badge-red">🚨 KRİTİK</span>
+        <span>${escapeHtml(a.title)} — ${escapeHtml(a.text || '')}</span>
       </span>
     `).join('');
 
+    // 3 tur kaydıktan sonra kendiliğinden kapansın
+    track.style.animation = 'none';
+    void track.offsetWidth;
+    track.style.animation = '';
+    track.onanimationend = () => {
+      bar.classList.remove('ticker-visible');
+      bar.style.display = 'none';
+    };
+
     track.querySelectorAll('.ticker-item').forEach((el) => {
       el.onclick = () => {
-        const url = el.getAttribute('data-ticker-url');
-        const tab = el.getAttribute('data-ticker-tab');
-        if (url && window.apiaryBridge && window.apiaryBridge.openExternal) {
-          window.apiaryBridge.openExternal(url);
-        } else if (tab) {
-          state.activeTab = tab;
-          render();
-        }
+        state.activeTab = 'alerts';
+        render();
       };
     });
   }
@@ -5603,24 +5620,45 @@
         }
       };
     }
-    document.querySelectorAll('[data-dismiss-desktop-alert]').forEach((btn) => {
+    document.querySelectorAll('[data-read-desktop-alert]').forEach((btn) => {
       btn.onclick = async () => {
-        const key = btn.getAttribute('data-dismiss-desktop-alert');
-        if (!Array.isArray(state.data.dismissedAlertKeys)) state.data.dismissedAlertKeys = [];
-        if (!state.data.dismissedAlertKeys.includes(key)) state.data.dismissedAlertKeys.push(key);
+        const key = btn.getAttribute('data-read-desktop-alert');
+        if (!Array.isArray(state.data.readAlertKeys)) state.data.readAlertKeys = [];
+        if (!state.data.readAlertKeys.includes(key)) state.data.readAlertKeys.push(key);
         await persistData();
         render();
-        showToast('Uyarı okundu olarak işaretlendi.');
+        showToast('Bildirim okunmuşlara taşındı.');
       };
     });
-    const btnResetDesktopAlerts = document.getElementById('btnResetDesktopAlerts');
-    if (btnResetDesktopAlerts) {
-      btnResetDesktopAlerts.onclick = async () => {
-        state.data.dismissedAlertKeys = [];
+    document.querySelectorAll('[data-unread-desktop-alert]').forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.getAttribute('data-unread-desktop-alert');
+        if (Array.isArray(state.data.readAlertKeys)) {
+          state.data.readAlertKeys = state.data.readAlertKeys.filter((k) => k !== key);
+        }
         await persistData();
         render();
+        showToast('Bildirim okunmamışlara geri alındı.');
       };
-    }
+    });
+    document.querySelectorAll('[data-delete-desktop-alert]').forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.getAttribute('data-delete-desktop-alert');
+        if (!Array.isArray(state.data.deletedAlertKeys)) state.data.deletedAlertKeys = [];
+        if (!state.data.deletedAlertKeys.includes(key)) state.data.deletedAlertKeys.push(key);
+        if (Array.isArray(state.data.readAlertKeys)) {
+          state.data.readAlertKeys = state.data.readAlertKeys.filter((k) => k !== key);
+        }
+        try {
+          const cur = JSON.parse(localStorage.getItem('aricilik_desktop_deleted_alerts') || '[]');
+          if (!cur.includes(key)) cur.push(key);
+          localStorage.setItem('aricilik_desktop_deleted_alerts', JSON.stringify(cur.slice(-200)));
+        } catch (_e) {}
+        await persistData();
+        render();
+        showToast('Bildirim kalıcı olarak silindi.');
+      };
+    });
     const updateCalendarForCurrentLocation = async () => {
       const s = state.data.settings || {};
       const locName = `${s.city || 'İstanbul'} / ${s.district || 'Silivri'}`;

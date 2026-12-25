@@ -419,6 +419,7 @@
     const w = Number(windKmh || 0);
     const p = Number(precipMm || 0);
     const isNight = hour != null && (Number(hour) < 7 || Number(hour) >= 19);
+    const isHeavyRain = p >= 5 || /sağanak|fırtına/i.test(String(desc || ''));
     const isRainy = p >= 0.5 || /yağmur|sağanak|kar|fırtına/i.test(String(desc || ''));
 
     if (isRainy) {
@@ -427,7 +428,9 @@
         short: 'çalışmaz',
         tone: 'danger',
         icon: '🐝',
-        reason: `Yağışlı hava (${p.toFixed(1)} mm) nedeniyle arılar kovanda kalır; kovanı açmayın.`
+        reason: isHeavyRain
+          ? `Yoğun yağış (${p.toFixed(1)} mm) nedeniyle uçuş tamamen durur; kovanı açmayın.`
+          : `Yağışlı hava (${p.toFixed(1)} mm) nedeniyle arılar kovanda kalır; kovanı açmayın.`
       };
     }
     if (w >= 32) {
@@ -435,7 +438,7 @@
         label: 'çalışmaz',
         short: 'çalışmaz',
         tone: 'danger',
-        icon: '🐝',
+        icon: '💨',
         reason: `Kuvvetli rüzgar (${Math.round(w)} km/s) uçuşu engeller; tarlacı arılar çıkamaz.`
       };
     }
@@ -459,6 +462,15 @@
         reason: `Gece saatleri (${Math.round(t)}°C): Arılar kovanda dinleniyor, gündüz uçuş beklenir.`
       };
     }
+    if (w > 20) {
+      return {
+        label: 'kısıtlı',
+        short: 'kısıtlı',
+        tone: 'amber',
+        icon: '💨',
+        reason: `Rüzgar yüksek (${Math.round(w)} km/s > 20 km/s), arı uçuşu kısıtlı / verim düşük.`
+      };
+    }
     if (t >= 8 && t < 13) {
       return {
         label: 'az çalışır',
@@ -470,7 +482,7 @@
     }
     if (t >= 13 && t < 16) {
       return {
-        label: w >= 22 ? 'az çalışır' : 'az çalışır',
+        label: 'az çalışır',
         short: 'az çalışır',
         tone: 'amber',
         icon: '🐝',
@@ -510,27 +522,53 @@
     const tMin = Number(day.tempMin ?? 4);
     const pMm = Number(day.precipMm || 0);
     const wKmh = Number(day.windMaxKmh || 0);
+    const humidity = day.humidity != null ? Number(day.humidity) : null;
+    const postRain = Boolean(day.postRain);
     const meta = day.weatherCode != null ? weatherCodeToMeta(day.weatherCode) : { desc: day.desc || 'Bulutlu', icon: '⛅', rain: pMm >= 0.5 };
     const bee = evaluateBeeActivity({ tempC: tMax, windKmh: wKmh, precipMm: pMm, hour: 13, desc: meta.desc });
     const flora = computeFlowerTimeline(settings, day.date, climateShiftDays);
 
+    const diurnalDiff = tMax - tMin;
+    const isColdNight = tMin < 10 || diurnalDiff >= 16;
+    const isWindyRestricted = wKmh > 20 && !meta.rain;
+    const isPostRainBoost = !meta.rain && wKmh <= 20 && tMax >= 16 && (postRain || (humidity != null && humidity >= 50 && humidity <= 82));
+
     let flowLevel = '—';
     let flowIcon = tMin <= 3 ? '❄️' : meta.rain ? '💧' : '🌼';
-    if (flora.active.length > 0 && bee.tone === 'ok') {
-      flowLevel = flora.overallStatus === 'zirvede' ? 'yoğun' : 'orta';
-      flowIcon = flora.overallStatus === 'zirvede' ? '🐝' : '🌼';
-    } else if (flora.active.length > 0 && bee.tone === 'amber') {
-      flowLevel = 'az';
-      flowIcon = '🌸';
+    const extraNotes = [];
+
+    if (meta.rain) {
+      flowLevel = '—';
+      flowIcon = '🌧️';
     } else if (tMin <= 2) {
       flowLevel = '—';
       flowIcon = '❄️';
-    } else if (meta.rain) {
-      flowLevel = '—';
-      flowIcon = '🌧️';
+      extraNotes.push('Gece don riski nedeniyle nektar salgısı durur.');
+    } else if (flora.active.length > 0) {
+      if (bee.tone === 'ok') {
+        flowLevel = flora.overallStatus === 'zirvede' ? 'yoğun' : 'orta';
+        flowIcon = flora.overallStatus === 'zirvede' ? '🐝' : '🌼';
+      } else if (bee.tone === 'amber') {
+        flowLevel = 'az';
+        flowIcon = isWindyRestricted ? '💨' : '🌸';
+      }
+      if (isColdNight) {
+        if (flowLevel === 'yoğun') flowLevel = 'orta';
+        else if (flowLevel === 'orta') flowLevel = 'az';
+        extraNotes.push(`Gece soğuk (${Math.round(tMin)}°C${diurnalDiff >= 16 ? `, fark ${Math.round(diurnalDiff)}°C` : ''}), nektar salgısı düşük.`);
+      }
+      if (isPostRainBoost && !isColdNight && !isWindyRestricted) {
+        if (flowLevel === 'az') flowLevel = 'orta';
+        else if (flowLevel === 'orta') flowLevel = 'yoğun';
+        flowIcon = flowLevel === 'yoğun' ? '🐝' : '🌼';
+        extraNotes.push('Yağış sonrası nem ve sıcaklık uygun — nektar akışı artıyor.');
+      }
+      if (isWindyRestricted) {
+        extraNotes.push(`Rüzgar yüksek (${Math.round(wKmh)} km/s), arı uçuşu kısıtlı.`);
+      }
     }
 
-    const explanation = `${bee.reason} Çiçek durumu: ${flora.overallStatus}${flora.active.length > 0 ? ` (${flora.overallDetail})` : (flora.nextFlower ? ` — en yakın: ${flora.nextFlower.name} (${flora.nextFlower.dStart} gün sonra)` : '')}.`;
+    const explanation = `${bee.reason}${extraNotes.length ? ` ${extraNotes.join(' ')}` : ''} Çiçek durumu: ${flora.overallStatus}${flora.active.length > 0 ? ` (${flora.overallDetail})` : (flora.nextFlower ? ` — en yakın: ${flora.nextFlower.name} (${flora.nextFlower.dStart} gün sonra)` : '')}.`;
 
     return {
       date: day.date,
@@ -545,6 +583,8 @@
       floraStatus: flora.overallStatus,
       flowLevel,
       flowIcon,
+      lowNightNectar: isColdNight,
+      postRainBoost: isPostRainBoost,
       explanation
     };
   }
@@ -561,8 +601,10 @@
     for (let i = 0; i < 7; i++) {
       const iso = addDaysDate(today, i);
       const wd = byDate[iso];
+      const prevWd = i > 0 ? byDate[addDaysDate(today, i - 1)] : null;
+      const prevRain = Boolean(prevWd && Number(prevWd.precipMm || 0) >= 1);
       let evalDay = null;
-      try { evalDay = wd ? evaluateDayForecast(wd, settings, climateShiftDays) : null; } catch (_e) { evalDay = null; }
+      try { evalDay = wd ? evaluateDayForecast({ ...wd, postRain: prevRain }, settings, climateShiftDays) : null; } catch (_e) { evalDay = null; }
       const flora = computeFlowerTimeline(settings, iso, climateShiftDays);
       const hasFlora = flora.active.length > 0;
       let icon;

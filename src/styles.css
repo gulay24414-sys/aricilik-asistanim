@@ -1842,11 +1842,11 @@ th {
   }
 }
 
-/* Alt Kısım Hibe ve Mevzuat Altyazı Bandı */
+/* Alt Kısım Kritik Uyarı Bandı (Varsayılan olarak gizli, yalnızca kritik uyarıda 3 tur döner) */
 .news-ticker-bar {
   position: relative;
   z-index: 3;
-  display: flex;
+  display: none;
   align-items: center;
   gap: 10px;
   height: 34px;
@@ -1856,6 +1856,9 @@ th {
   border-top: 1px solid var(--border);
   font-size: 12.5px;
   flex-shrink: 0;
+}
+.news-ticker-bar.has-alerts.ticker-visible {
+  display: flex;
 }
 
 .ticker-label {
@@ -1882,7 +1885,7 @@ th {
   gap: 36px;
   white-space: nowrap;
   padding-left: 100%;
-  animation: tickerMarquee var(--ticker-duration, 78s) linear infinite;
+  animation: tickerMarquee var(--ticker-duration, 36s) linear 3;
 }
 
 .news-ticker-bar:hover .ticker-track {

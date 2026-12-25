@@ -46,6 +46,28 @@ function testSharedUtils() {
 
   assert.strictEqual(CS.isConfigured({ supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'key', syncCode: 'c1' }), true);
   assert.strictEqual(CS.isConfigured({ supabaseUrl: '', supabaseAnonKey: 'key', syncCode: 'c1' }), false);
+
+  // Test detectHiveFromTranscript, computeHistorySmartAlerts, computeYearlyComparison
+  const sampleHives = [{ id: 'h1', name: 'Kovan #1' }, { id: 'h2', name: 'Kovan #2' }];
+  assert.strictEqual(U.detectHiveFromTranscript('1 numaralı kovan çok güçlü', sampleHives).hive.id, 'h1');
+  assert.strictEqual(U.detectHiveFromTranscript('Kovan #2 kontrol edildi', sampleHives).hive.id, 'h2');
+  assert.strictEqual(U.detectHiveFromTranscript('Bugün hava çok güzel', sampleHives).matched, false);
+
+  const smart = U.computeHistorySmartAlerts({
+    hives: sampleHives,
+    inspections: [
+      { id: 'i1', hiveId: 'h1', date: today, notes: 'Ana arı yüksüğü görüldü' },
+      { id: 'i2', hiveId: 'h2', date: today, notes: 'Bölme yapıldı' }
+    ],
+    varroaLogs: [{ id: 'v1', hiveId: 'h1', date: today, method: 'Oksalik', withdrawalDays: 14 }]
+  });
+  assert.ok(smart.some((a) => a.title.includes('Oğul Kontrolü')), 'Smart alerts must detect yüksük -> Oğul Kontrolü');
+  assert.ok(smart.some((a) => a.title.includes('Ana Arı Yumurta Kontrolü')), 'Smart alerts must detect bölme -> Yumurta Kontrolü');
+  assert.ok(smart.some((a) => a.title.includes('Bal Hasadı Öncesi Güvenli Tarih')), 'Smart alerts must detect varroa -> Güvenli Tarih');
+
+  const cmp = U.computeYearlyComparison({ hives: sampleHives, inspections: [], feedings: [], harvests: [] });
+  assert.strictEqual(cmp.previous.totalHoneyKg, 0);
+  assert.strictEqual(cmp.floraStartPrevious, 'Veri bekleniyor');
   const shortLink = CS.buildCloudMobileLink({ supabaseUrl: CS.DEFAULT_SUPABASE_URL, supabaseAnonKey: CS.DEFAULT_SUPABASE_ANON_KEY, syncCode: 'arilik1' });
   assert.strictEqual(shortLink, `${CS.CLOUD_MOBILE_BASE_URL}?cloud=arilik1`);
   const link = CS.buildCloudMobileLink({ supabaseUrl: 'https://abc.supabase.co', supabaseAnonKey: 'mykey', syncCode: 'arilik1' });
@@ -222,6 +244,10 @@ async function testDesktopApp() {
   assert.strictEqual(FL.evaluateBeeActivity({ tempC: 11, windKmh: 6, precipMm: 0, hour: 12 }).label, 'az çalışır');
   assert.strictEqual(FL.evaluateBeeActivity({ tempC: 19, windKmh: 6, precipMm: 0, hour: 12 }).label, 'çalışıyor');
   assert.strictEqual(FL.evaluateBeeActivity({ tempC: 25, windKmh: 6, precipMm: 0, hour: 12 }).label, 'yoğun çalışıyor');
+  assert.strictEqual(FL.evaluateBeeActivity({ tempC: 25, windKmh: 24, precipMm: 0, hour: 12 }).label, 'kısıtlı');
+  const coldNightEval = FL.evaluateDayForecast({ date: '2026-04-15', tempMax: 22, tempMin: 6, windMaxKmh: 8, precipMm: 0 }, { region: 'marmara', city: 'İstanbul', district: 'Silivri' });
+  assert.strictEqual(coldNightEval.lowNightNectar, true);
+  assert.ok(coldNightEval.explanation.includes('Gece soğuk'), 'Cold night must be noted in day forecast explanation');
   assert.ok(main.innerHTML.includes('Arılar') && main.innerHTML.includes('Çiçekler'), 'Desktop dashboard should include Arılar and Çiçekler status tiles');
 
   // Test customFlora override & AI prompt/parser helpers
@@ -286,7 +312,7 @@ async function testMobileApp() {
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
   assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.5'), 'Mobile home should display version v1.7.5');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.6'), 'Mobile home should display version v1.7.6');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
@@ -314,6 +340,9 @@ async function testMobileApp() {
   assert.ok(mobRaw.includes('toggleDrawerDarkTheme'), 'mobile.js must support drawer theme toggle');
   assert.ok(!mobRaw.includes('Nisan (Silivri/Marmara)'), 'mobile.js calendar guide must not hardcode Silivri/Marmara');
   assert.ok(mobRaw.includes('getMobAdjustedPlanIndex') && mobRaw.includes('getMonthFloraItems'), 'mobile.js calendar must use dynamic region/altitude and floraEngine');
+  assert.ok(mobRaw.includes('data-saha-action') && mobRaw.includes('data-read-alert') && mobRaw.includes('data-delete-alert'), 'mobile.js must include Saha Modu and separate read/delete alert buttons');
+  const cssRaw = fs.readFileSync(path.join(rootDir, 'src', 'styles.css'), 'utf8');
+  assert.ok(cssRaw.includes('linear 3;') && cssRaw.includes('.news-ticker-bar.has-alerts.ticker-visible'), 'Desktop ticker must be hidden by default and run 3 turns on critical alerts');
 
   // Test push alerts script uses dynamic location milestones instead of hardcoded Silivri
   const { computePushAlerts } = require(path.join(rootDir, 'scripts', 'send-push-alerts.js'));

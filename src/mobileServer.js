@@ -89,6 +89,9 @@ function applyMobileSyncPayload(currentData, payload) {
   if (Array.isArray(payload.queenEvents)) {
     next.queenEvents = mergeById(next.queenEvents, payload.queenEvents);
   }
+  if (Array.isArray(payload.calendarEvents)) {
+    next.calendarEvents = mergeById(next.calendarEvents, payload.calendarEvents);
+  }
   if (Array.isArray(payload.voiceNotes)) {
     next.voiceNotes = mergeById(next.voiceNotes, payload.voiceNotes);
   }

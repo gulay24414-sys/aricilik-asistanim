@@ -225,6 +225,9 @@
     });
 
     // 4. Depo Stok Azalma Uyarıları
+    if (U && typeof U.computeHistorySmartAlerts === 'function') {
+      U.computeHistorySmartAlerts(data).forEach((sa) => reminders.push(sa));
+    }
     (data.inventoryThresholds && Object.keys(data.inventoryThresholds).length >= 0 ? [] : []);
 
     const inv = data.inventory || {};

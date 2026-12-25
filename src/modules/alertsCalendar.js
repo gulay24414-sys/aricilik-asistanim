@@ -8,9 +8,24 @@
   const daysBetween = U.daysBetween || (() => 0);
   const daysFromToday = U.daysFromToday || (() => 0);
 
+  function getDesktopDeletedSet(data) {
+    const dataArr = (data && Array.isArray(data.deletedAlertKeys)) ? data.deletedAlertKeys : [];
+    let localArr = [];
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('aricilik_desktop_deleted_alerts') : null;
+      if (raw) localArr = JSON.parse(raw);
+    } catch (_e) {}
+    return new Set([...dataArr, ...localArr]);
+  }
+
+  function getDesktopReadSet(data) {
+    const arr = (data && Array.isArray(data.readAlertKeys)) ? data.readAlertKeys : [];
+    const legacy = (data && Array.isArray(data.dismissedAlertKeys)) ? data.dismissedAlertKeys : [];
+    return new Set([...arr, ...legacy]);
+  }
+
   function getDesktopDismissedSet(data) {
-    const arr = (data && Array.isArray(data.dismissedAlertKeys)) ? data.dismissedAlertKeys : [];
-    return new Set(arr);
+    return new Set([...getDesktopReadSet(data), ...getDesktopDeletedSet(data)]);
   }
 
   function syncAutoCalendarAndCleanup(data, weatherDaily) {
@@ -118,7 +133,7 @@
     return dirty;
   }
 
-  function getActiveDesktopAlerts(state, extraMod) {
+  function getActiveDesktopAlerts(state, extraMod, includeRead = false) {
     const calDirty = syncAutoCalendarAndCleanup(state.data, state.weatherDaily);
     const rawAlerts = (extraMod && typeof extraMod.computeBiologicalReminders === 'function')
       ? extraMod.computeBiologicalReminders(state.data, state.weatherDaily)
@@ -131,7 +146,8 @@
       return true;
     });
 
-    const dismissed = getDesktopDismissedSet(state.data);
+    const deletedSet = getDesktopDeletedSet(state.data);
+    const readSet = getDesktopReadSet(state.data);
     if (!state.data.alertFirstSeen || typeof state.data.alertFirstSeen !== 'object') {
       state.data.alertFirstSeen = {};
     }
@@ -141,7 +157,8 @@
     const activeTitles = new Set();
     alerts.forEach((a) => {
       activeTitles.add(a.title);
-      if (dismissed.has(a.title)) return;
+      if (deletedSet.has(a.title)) return;
+      if (!includeRead && readSet.has(a.title)) return;
       if (!state.data.alertFirstSeen[a.title]) {
         state.data.alertFirstSeen[a.title] = today;
         seenDirty = true;
@@ -155,14 +172,6 @@
         seenDirty = true;
       }
     });
-    // Günü geçmiş / artık aktif olmayan silinmiş uyarı anahtarlarını temizle
-    if (Array.isArray(state.data.dismissedAlertKeys)) {
-      const cleanedDismissed = state.data.dismissedAlertKeys.filter((k) => activeTitles.has(k));
-      if (cleanedDismissed.length !== state.data.dismissedAlertKeys.length) {
-        state.data.dismissedAlertKeys = cleanedDismissed;
-        seenDirty = true;
-      }
-    }
     if (seenDirty && root && root.apiaryBridge && root.apiaryBridge.saveData) {
       root.apiaryBridge.saveData(state.data).catch(() => {});
     }
@@ -170,35 +179,61 @@
   }
 
   function renderAlertsTab(state, extraMod) {
-    const dismissed = getDesktopDismissedSet(state.data);
-    const visibleAlerts = getActiveDesktopAlerts(state, extraMod);
+    const readSet = getDesktopReadSet(state.data);
+    const nonDeleted = getActiveDesktopAlerts(state, extraMod, true);
+    const visibleAlerts = nonDeleted.filter((a) => !readSet.has(a.title));
+    const readAlerts = nonDeleted.filter((a) => readSet.has(a.title));
     const unreadActionCount = visibleAlerts.filter((a) => a.type === 'danger' || a.type === 'amber' || a.category).length;
     return `
       <div class="card card-soft" style="margin-bottom:14px;">
         <div class="card-header">
           <div>
             <h3 class="card-title">🔔 Tüm Biyolojik, Mevsimsel & Hava Durumu Uyarıları (${visibleAlerts.length})</h3>
-            <span style="font-size:12.5px; color:var(--text-muted);">Hava tahminleri, Silivri/konum çiçeklenme takvimi, takvim hatırlatıcıları, 3-5-8 ana arı ve Varroa uyarıları</span>
+            <span style="font-size:12.5px; color:var(--text-muted);">Hava tahminleri, konum çiçeklenme takvimi, 3-5-8 ana arı ve kovan geçmişi akıllı uyarıları</span>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <span class="badge ${unreadActionCount > 0 ? 'badge-red' : 'badge-green'}">${unreadActionCount} Okunmamış Uyarı</span>
-            ${dismissed.size > 0 ? `<button type="button" class="btn btn-sm" id="btnResetDesktopAlerts">↺ Silinenleri Geri Getir (${dismissed.size})</button>` : ''}
           </div>
         </div>
       </div>
       <div style="display:flex; flex-direction:column; gap:10px;">
-        ${visibleAlerts.length === 0 ? '<div class="card"><p style="margin:0;">Şu an aktif risk veya uyarı bulunmuyor.</p></div>' : visibleAlerts.map((a) => `
+        ${visibleAlerts.length === 0 ? '<div class="card"><p style="margin:0;">Şu an okunmamış risk veya uyarı bulunmuyor.</p></div>' : visibleAlerts.map((a) => `
           <div class="alert-box ${a.type === 'amber' ? '' : escapeHtml(a.type)}" style="margin:0;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
               <div>
                 <h4>${escapeHtml(a.title)}</h4>
                 <p>${escapeHtml(a.text)}</p>
               </div>
-              <button type="button" class="btn btn-sm btn-danger" data-dismiss-desktop-alert="${escapeHtml(a.title)}" style="flex-shrink:0;">🗑️ Sil</button>
+              <div style="display:flex; gap:6px; flex-shrink:0;">
+                <button type="button" class="btn btn-sm" data-read-desktop-alert="${escapeHtml(a.title)}">✓ Okundu</button>
+                <button type="button" class="btn btn-sm btn-danger" data-delete-desktop-alert="${escapeHtml(a.title)}">🗑️ Sil</button>
+              </div>
             </div>
           </div>
         `).join('')}
       </div>
+
+      ${readAlerts.length > 0 ? `
+        <details class="card" style="margin-top:14px;">
+          <summary style="cursor:pointer; font-weight:700;">✓ Okunmuş Bildirimler (${readAlerts.length})</summary>
+          <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
+            ${readAlerts.map((a) => `
+              <div class="alert-box" style="margin:0; opacity:0.78;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+                  <div>
+                    <h4>${escapeHtml(a.title)}</h4>
+                    <p>${escapeHtml(a.text)}</p>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-shrink:0;">
+                    <button type="button" class="btn btn-sm" data-unread-desktop-alert="${escapeHtml(a.title)}">↺ Okunmadı</button>
+                    <button type="button" class="btn btn-sm btn-danger" data-delete-desktop-alert="${escapeHtml(a.title)}">🗑️ Sil</button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </details>
+      ` : ''}
     `;
   }
 
