@@ -1032,122 +1032,99 @@
       </div>
 
       <div class="sub-tab-panel ${activeSet === 'general' ? 'active' : ''}" data-subtab-panel-group="settings" data-subtab-panel="general">
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">📍 Arılık Bilgileri, Bölge & Veri Yedekleme</h3>
-          <span class="badge badge-gray">Sürüm ${esc(state.appInfo.version)}</span>
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-header" style="margin-bottom:8px;">
+          <h3 class="card-title">⚙️ Arılık Bilgileri & Yedekleme</h3>
+          <span class="badge badge-gray">v${esc(state.appInfo.version)}</span>
         </div>
-        <div class="form-grid">
+        <div class="form-grid" style="gap:10px;">
           <div class="field"><label>Arılık Adı</label><input type="text" id="setApiaryName" value="${esc(s.apiaryName)}" /></div>
           <div class="field"><label>Çıta Kapasitesi</label><input type="number" id="setCapacity" min="8" max="12" value="${Number(s.hiveFrameCapacity || 10)}" /></div>
-          <div class="field"><label>Muayene Hatırlatma (Gün)</label><input type="number" id="setIntervalDays" min="3" max="45" value="${Number(s.inspectionIntervalDays || 10)}" /></div>
+          <div class="field"><label>Muayene Aralığı (Gün)</label><input type="number" id="setIntervalDays" min="3" max="45" value="${Number(s.inspectionIntervalDays || 10)}" /></div>
           <div class="field">
-            <label>Kapanışta Otomatik Yedekleme</label>
+            <label>Otomatik Yedekleme</label>
             <select id="setAutoBackupEnabled">
-              <option value="true" ${s.autoBackupEnabled !== false ? 'selected' : ''}>Açık (Son 10 yedeği saklar)</option>
+              <option value="true" ${s.autoBackupEnabled !== false ? 'selected' : ''}>Açık (Son 10 yedek)</option>
               <option value="false" ${s.autoBackupEnabled === false ? 'selected' : ''}>Kapalı</option>
             </select>
           </div>
           <div class="field" style="grid-column:1 / -1;">
-            <label>🤖 Ücretsiz Yapay Zeka Foto Analiz Anahtarı (Gemini API Key)</label>
-            <input type="password" id="setGeminiApiKey" value="${esc(s.geminiApiKey || '')}" placeholder="Yerleşik anahtar aktif (Değiştirmek isterseniz yeni AIza... / AQ... kodunu yazın)" />
-            <div style="font-size:11.5px; opacity:0.9; margin-top:4px; color:#15803d; font-weight:600;">
-              ${s.geminiApiKey ? '✅ Özel API anahtarınız aktif.' : '✅ Yerleşik Gemini Yapay Zeka anahtarı aktif! Ekstra kod girmeden hem masaüstü hem telefon uygulamasında çalışır.'}
-            </div>
+            <label>🤖 Gemini API Anahtarı <span style="font-weight:500; color:#15803d;">(${s.geminiApiKey ? 'Özel anahtar aktif' : 'Yerleşik anahtar aktif'})</span></label>
+            <input type="password" id="setGeminiApiKey" value="${esc(s.geminiApiKey || '')}" placeholder="İsteğe bağlı kendi Gemini API anahtarınız..." />
           </div>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
-          <button class="btn btn-primary" id="btnSaveSettings">💾 Tüm Ayarları Kaydet</button>
-          <button class="btn btn-green" id="btnExportBackup">💾 Yedek İndir (.json)</button>
-          <button class="btn" id="btnImportBackup">📂 Yedekten Geri Yükle</button>
-          <button class="btn" id="btnRunAutoBackupNow">🛡️ Şimdi Otomatik Yedek Al</button>
-          <button class="btn" id="btnOpenBackupFolder">📁 Yedek Klasörünü Aç</button>
-          <button class="btn btn-danger" id="btnResetDefaults">🔄 Varsayılanlara Sıfırla</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+          <button class="btn btn-primary" id="btnSaveSettings">💾 Kaydet</button>
+          <button class="btn btn-green btn-sm" id="btnExportBackup">💾 Yedek Al</button>
+          <button class="btn btn-sm" id="btnImportBackup">📂 Geri Yükle</button>
+          <button class="btn btn-sm" id="btnRunAutoBackupNow">🛡️ Şimdi Yedekle</button>
+          <button class="btn btn-sm" id="btnOpenBackupFolder">📁 Klasör</button>
+          <button class="btn btn-danger btn-sm" id="btnResetDefaults">🔄 Sıfırla</button>
         </div>
-        ${state.appInfo.dataPath ? `<p style="font-size:12px; color:var(--text-muted); margin-top:12px;">Veri dosyası: <code>${esc(state.appInfo.dataPath)}</code></p>` : ''}
       </div>
 
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card-header">
-          <h3 class="card-title">🌅 Gündüz / Akşamüstü / Gece Döngüsü & Hız Kontrolleri</h3>
-          <span class="badge badge-amber">Canlı Saat: ${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-header" style="margin-bottom:8px;">
+          <h3 class="card-title">🌅 Gün Döngüsü & Hareket Hızı</h3>
+          <span class="badge badge-amber">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>
         </div>
-        <div class="form-grid">
+        <div class="form-grid" style="gap:10px;">
           <div class="field">
-            <label>Gündüz / Akşam / Gece Döngüsü</label>
+            <label>Gündüz / Gece Döngüsü</label>
             <select id="setDayNightEnabled">
-              <option value="true" ${s.dayNightCycleEnabled !== false ? 'selected' : ''}>Açık (Otomatik Gün Döngüsü)</option>
+              <option value="true" ${s.dayNightCycleEnabled !== false ? 'selected' : ''}>Açık (Otomatik)</option>
               <option value="false" ${s.dayNightCycleEnabled === false ? 'selected' : ''}>Kapalı</option>
             </select>
           </div>
           <div class="field">
-            <label>Mod Seçimi / Önizleme</label>
+            <label>Görünüm Modu</label>
             <select id="setDayNightOverride">
-              <option value="auto" ${(s.dayNightOverride || 'auto') === 'auto' ? 'selected' : ''}>🕒 Saate Göre Otomatik</option>
-              <option value="day" ${s.dayNightOverride === 'day' ? 'selected' : ''}>☀️ Gündüz Modu</option>
+              <option value="auto" ${(s.dayNightOverride || 'auto') === 'auto' ? 'selected' : ''}>🕒 Otomatik</option>
+              <option value="day" ${s.dayNightOverride === 'day' ? 'selected' : ''}>☀️ Gündüz</option>
               <option value="sunset" ${s.dayNightOverride === 'sunset' ? 'selected' : ''}>🌅 Akşamüstü</option>
-              <option value="night" ${s.dayNightOverride === 'night' ? 'selected' : ''}>🌙 Gece Modu</option>
+              <option value="night" ${s.dayNightOverride === 'night' ? 'selected' : ''}>🌙 Gece</option>
             </select>
           </div>
+          <div class="field"><label>Gündüz</label><input type="time" id="setDayStart" value="${esc(s.dayStartHour || '08:00')}" /></div>
+          <div class="field"><label>Akşamüstü</label><input type="time" id="setSunsetStart" value="${esc(s.sunsetStartHour || '16:00')}" /></div>
+          <div class="field"><label>Gece</label><input type="time" id="setNightStart" value="${esc(s.nightStartHour || '19:00')}" /></div>
           <div class="field">
-            <label>Gündüz Başlangıcı</label>
-            <input type="time" id="setDayStart" value="${esc(s.dayStartHour || '08:00')}" />
-          </div>
-          <div class="field">
-            <label>Akşamüstü (Gün Batımı) Başlangıcı</label>
-            <input type="time" id="setSunsetStart" value="${esc(s.sunsetStartHour || '16:00')}" />
-          </div>
-          <div class="field">
-            <label>Gece Modu Başlangıcı</label>
-            <input type="time" id="setNightStart" value="${esc(s.nightStartHour || '19:00')}" />
-          </div>
-          <div class="field">
-            <label>Gece Cırcır Böceği Sesi</label>
+            <label>Gece Cırcır Sesi</label>
             <select id="setNightCrickets">
-              <option value="true" ${s.nightCricketsSound !== false ? 'selected' : ''}>Açık (Gece Modunda Çalar)</option>
+              <option value="true" ${s.nightCricketsSound !== false ? 'selected' : ''}>Açık</option>
               <option value="false" ${s.nightCricketsSound === false ? 'selected' : ''}>Kapalı</option>
             </select>
           </div>
           <div class="field">
-            <label>Alt Yazı (Haber Bandı) Hızı: <strong id="setTickerSpeedVal">${Number(s.tickerSpeedSec || 78)} sn</strong></label>
+            <label>Kritik Uyarı Hızı: <strong id="setTickerSpeedVal">${Number(s.tickerSpeedSec || 78)} sn</strong></label>
             <input type="range" id="setTickerSpeedRange" min="30" max="150" step="4" value="${Number(s.tickerSpeedSec || 78)}" />
           </div>
           <div class="field">
-            <label>Arı & Doğa Hareket Hızı: <strong id="setBeeSpeedVal">${Number(s.beeSpeedMultiplier || 1).toFixed(1)}x</strong></label>
+            <label>Arı Hareket Hızı: <strong id="setBeeSpeedVal">${Number(s.beeSpeedMultiplier || 1).toFixed(1)}x</strong></label>
             <input type="range" id="setBeeSpeedRange" min="0.4" max="2.2" step="0.1" value="${Number(s.beeSpeedMultiplier || 1)}" />
           </div>
         </div>
       </div>
 
-      <div class="card card-soft" style="margin-bottom:16px;">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">📱 Telefon Uygulaması (iPhone PWA) & Çevrimdışı/Çevrimiçi Senkronizasyon</h3>
-            <span style="font-size:12.5px; color:var(--text-muted);">iPhone Safari ile QR kodu okutup "Ana Ekrana Ekle" diyerek sahada internetsiz kullanabilirsiniz</span>
-          </div>
-          <span class="badge ${mob.ok ? 'badge-green' : 'badge-amber'}">${mob.ok ? '🟢 Yerel Sunucu Aktif' : '⚪ Sunucu Kapalı'}</span>
+      <div class="card card-soft" style="margin-bottom:12px;">
+        <div class="card-header" style="margin-bottom:8px;">
+          <h3 class="card-title">📱 Telefon Eşitleme & QR</h3>
+          <span class="badge ${mob.ok ? 'badge-green' : 'badge-amber'}">${mob.ok ? '🟢 Sunucu Aktif' : '⚪ Kapalı'}</span>
         </div>
-        <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
-          <div style="background:#fff; padding:10px; border-radius:12px; border:1px solid var(--border);">
+        <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
+          <div style="background:#fff; padding:8px; border-radius:10px; border:1px solid var(--border); flex-shrink:0;">
             ${pairQrSvg}
           </div>
-          <div style="flex:1; min-width:260px;">
-            <p style="margin:0 0 8px;"><strong>iPhone / Mobil Bağlantı Adresi:</strong> <code>${esc(pairUrl)}</code> ${qrToken ? `<span class="badge badge-gray" style="margin-left:6px;">QR Anahtarı: ${esc(qrToken)}</span>` : ''}</p>
-            <ol class="clean-list" style="font-size:12.5px; margin-bottom:10px;">
-              <li>iPhone'unuzun bilgisayar ile aynı Wi-Fi ağında olduğundan emin olun.</li>
-              <li>iPhone Kamerası ile soldaki QR kodu okutun ve <strong>Safari</strong>'de açın.</li>
-              <li>Safari'de <strong>Paylaş → Ana Ekrana Ekle</strong> seçin. Artık çevrimdışı da çalışır!</li>
-            </ol>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-primary" id="btnShowBatchQrSheet">🏷️ Tüm Kovanların QR Etiketlerini Yazdır</button>
-              <button type="button" class="btn btn-sm" id="btnRefreshQrCodes" title="Bu bilgisayara özel QR kodlarını yenile">🔄 QR Yenile</button>
+          <div style="flex:1; min-width:220px;">
+            <div style="font-size:12.5px; margin-bottom:6px;"><strong>Adres:</strong> <code>${esc(pairUrl)}</code> ${qrToken ? `<span class="badge badge-gray">${esc(qrToken)}</span>` : ''}</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <button type="button" class="btn btn-sm btn-primary" id="btnShowBatchQrSheet">🏷️ Kovan QR Etiketleri</button>
+              <button type="button" class="btn btn-sm" id="btnRefreshQrCodes">🔄 QR Yenile</button>
             </div>
-          </div>
-        </div>
-        <div class="form-grid" style="margin-top:12px;">
-          <div class="field">
-            <label>Bulut Senkronizasyon URL (JSONBin / Supabase / Özel Uç Nokta)</label>
-            <input type="url" id="setCloudSyncUrl" value="${esc(s.cloudSyncUrl || '')}" placeholder="https://..." />
+            <div class="form-grid" style="gap:8px;">
+              <div class="field">
+                <label>Bulut URL (İsteğe Bağlı)</label>
+                <input type="url" id="setCloudSyncUrl" value="${esc(s.cloudSyncUrl || '')}" placeholder="https://..." />
           </div>
           <div class="field">
             <label>Bulut API Anahtarı / Bearer Token (İsteğe Bağlı)</label>

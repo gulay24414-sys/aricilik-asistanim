@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.6';
+  const MOBILE_VERSION = '1.7.7';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -396,9 +396,13 @@
 
   function queueMutation(type, item) {
     mState.queue.push({ type, item, queuedAt: new Date().toISOString() });
-    saveLocal();
     if (navigator.onLine) {
+      mState.syncing = true;
+      saveLocal();
+      mState.syncing = false;
       syncWithDesktop(true);
+    } else {
+      saveLocal();
     }
   }
 
@@ -849,7 +853,8 @@
       netEl.className = `m-pill ${navigator.onLine ? 'ok' : 'off'}`;
     }
     if (qEl) {
-      qEl.style.display = mState.queue.length > 0 ? 'inline-block' : 'none';
+      const showPending = mState.queue.length > 0 && (!navigator.onLine || !mState.syncing);
+      qEl.style.display = showPending ? 'inline-block' : 'none';
       qEl.textContent = `${mState.queue.length} Bekleyen`;
     }
     const dismissed = getDismissedAlertSet();
@@ -908,15 +913,6 @@
     const renderBar = (arr, boxKey) => {
       if (!Array.isArray(arr)) return '';
       return `
-        <div style="display:flex; gap:4px; flex-wrap:wrap; margin:4px 0; font-size:10px;">
-          <span class="m-badge" style="background:#eab308; color:#422006;">YAV=Yavrulu</span>
-          <span class="m-badge" style="background:#fb923c; color:#431407;">Y/P=Yavrulu/Pol</span>
-          <span class="m-badge" style="background:#d97706; color:#fff;">BAL=Ballı</span>
-          <span class="m-badge" style="background:#ea580c; color:#fff;">POL=Polenli</span>
-          <span class="m-badge" style="background:#9333ea; color:#fff;">B/P=Ballı/Pol</span>
-          <span class="m-badge" style="background:#16a34a; color:#fff;">TEM=Temel</span>
-          <span class="m-badge">BOŞ=Boş</span>
-        </div>
         <div class="m-frames">${arr.map((t, i) => {
           const fk = `${hive.id}:${boxKey}:${i}`;
           const isLifted = mState.liftedMobFrame === fk;
@@ -1094,7 +1090,7 @@
         </div>
       </div>
 
-      <div class="m-wx-hero">
+      <div class="m-wx-hero" id="mobWxHeroCard" style="cursor:pointer; position:relative;" title="Şehir seçmek için dokunun">
         <div class="m-wx-hero-top">
           <div>
             <div style="font-size:12px; opacity:0.9; font-weight:700; margin-bottom:2px;">📍 ${esc(locTxt)}${wx.hasLive ? '' : ' · Çevrimdışı'}</div>
@@ -1108,6 +1104,7 @@
           <div>💨 Rüzgar<strong>${wx.windKmh} km/s</strong></div>
           <div>🌙 Gece<strong>${wx.nightLow}°C</strong></div>
         </div>
+        <button type="button" id="btnMobWxAutoLoc" title="Otomatik Konum Bul" style="position:absolute; right:10px; bottom:8px; background:rgba(255,255,255,0.24); color:#fff; border:1px solid rgba(255,255,255,0.45); border-radius:999px; padding:3px 9px; font-size:11px; font-weight:800; cursor:pointer; backdrop-filter:blur(4px);">📍 Konum</button>
       </div>
 
       ${hourly.length > 0 ? `
@@ -1127,11 +1124,11 @@
       ` : ''}
 
       <div class="m-status-pair">
-        <div class="m-status-tile ${esc(bee.tone)}">
+        <div class="m-status-tile clickable ${esc(bee.tone)}" data-open-bee-info="1">
           <div class="m-st-ico">🐝</div>
           <div class="m-st-lbl">Arılar</div>
           <div class="m-st-val">${esc(bee.label)}</div>
-          <div class="m-st-sub">${esc(bee.reason ? bee.reason.slice(0, 58) + (bee.reason.length > 58 ? '…' : '') : '')}</div>
+          <div class="m-st-sub">${esc(bee.reason ? bee.reason.slice(0, 42) + (bee.reason.length > 42 ? '…' : '') : '')} →</div>
         </div>
         <div class="m-status-tile clickable ${esc(flora.overallTone || 'muted')}" data-open-flora="1">
           <div class="m-st-ico">🌸</div>
@@ -2377,80 +2374,79 @@
     const cloudCfg = loadCloudCfg();
     const isCloud = CS.isConfigured && CS.isConfigured(cloudCfg);
     const notifPerm = ('Notification' in window) ? Notification.permission : 'desteklenmiyor';
+    const pref = mState.themePref || loadThemePref();
+    const colorScale = [
+      { hex: '#fef3c7', name: 'Kehribar Bal' },
+      { hex: '#ffedd5', name: 'Gün Doğumu' },
+      { hex: '#dcfce7', name: 'Çam Ormanı' },
+      { hex: '#e0f2fe', name: 'Açık Gökyüzü' },
+      { hex: '#ede9fe', name: 'Lavanta Yayla' },
+      { hex: '#fce7f3', name: 'Kır Çiçeği' },
+      { hex: '#f5f5f4', name: 'Krem Taş' },
+      { hex: '#ecfccb', name: 'Ihlamur' },
+      { hex: '#451a03', name: 'Koyu Bal' },
+      { hex: '#14532d', name: 'Gece Ormanı' },
+      { hex: '#0f172a', name: 'Gece Arılığı' },
+      { hex: '#292524', name: 'Koyu Toprak' }
+    ];
     return `
       <div id="mPtrBanner" class="m-ptr-pill">⬇️ Yenilemek için bırakın</div>
       <div class="m-card m-hero-card">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
-            <h3 style="margin:0;">⚙️ Ayarlar & Uygulama Bilgisi</h3>
-            <div class="m-sub">Arıcılık Asistanım Mobil · Sürüm <strong>v${esc(MOBILE_VERSION)}</strong></div>
+            <h3 style="margin:0;">⚙️ Ayarlar</h3>
+            <div class="m-sub">Arıcılık Asistanım · Sürüm <strong>v${esc(MOBILE_VERSION)}</strong></div>
           </div>
-          <span class="m-pill ok">v${esc(MOBILE_VERSION)}</span>
+          <button type="button" class="m-btn m-btn-sm" id="btnDoSync" style="background:rgba(255,255,255,0.22); color:#fff; border:1px solid rgba(255,255,255,0.4);">🔄 Eşitle</button>
         </div>
-        <div style="font-size:12px; opacity:0.92; margin-top:6px;">
-          Bağlantı: <strong>${isCloud ? '☁️ Bulut Senkronizasyonu (24/7 Aktif)' : '🏠 Yerel Ağ Modu'}</strong><br>
-          Son Eşitleme: <strong>${mState.lastSync ? new Date(mState.lastSync).toLocaleString('tr-TR') : 'Henüz yapılmadı'}</strong>
+        <div style="font-size:12px; opacity:0.94; margin-top:4px;">
+          Bağlantı: <strong>${isCloud ? '☁️ Bulut (Aktif)' : '🏠 Yerel Ağ'}</strong> ·
+          Son Eşitleme: <strong>${mState.lastSync ? new Date(mState.lastSync).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : 'Henüz yok'}</strong>
+        </div>
+      </div>
+
+      <div class="m-card" style="border:1.5px solid #f59e0b;">
+        <h3 style="margin:0 0 8px;">🧤 Saha Modu & Önemli Ayarlar</h3>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:700; font-size:14px; cursor:pointer;">
+            <span>🧤 Saha Modu (Eldiven Dostu & Büyük Yazı)</span>
+            <input type="checkbox" id="mobSetBigUiChk" ${pref.bigUi ? 'checked' : ''} style="width:20px; height:20px;" />
+          </label>
+          <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:700; font-size:14px; cursor:pointer;">
+            <span>🌙 Gece / Karanlık Mod</span>
+            <input type="checkbox" id="mobSetDarkChk" ${pref.dark ? 'checked' : ''} style="width:20px; height:20px;" />
+          </label>
         </div>
       </div>
 
       <div class="m-card">
-        <h3>☁️ Bulut & Masaüstü Senkronizasyonu</h3>
-        <p class="m-sub">Eşitleme kodunuz masaüstü ile aynı olduğunda bilgisayar kapalıyken bile verileriniz güncel kalır.</p>
-        <div class="m-field" style="margin-top:10px;">
-          <label>Arılık Eşitleme Kodu</label>
-          <input type="text" id="mobCloudCodeInput" value="${esc(cloudCfg.syncCode || '')}" placeholder="ör: arilik-ezgi-2026" />
+        <h3 style="margin:0 0 8px;">🔔 Bildirim & Ses Ayarları</h3>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:600; font-size:13.5px; cursor:pointer;">
+            <span>🔊 Bildirim Sesi Açık</span>
+            <input type="checkbox" id="mobSetBeepChk" ${pref.alertBeep !== false && !pref.vibrateOnly ? 'checked' : ''} style="width:19px; height:19px;" />
+          </label>
+          <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:600; font-size:13.5px; cursor:pointer;">
+            <span>📳 Sadece Titreşim (Sessiz)</span>
+            <input type="checkbox" id="mobSetVibrateOnlyChk" ${pref.vibrateOnly ? 'checked' : ''} style="width:19px; height:19px;" />
+          </label>
         </div>
-        <div class="m-field">
-          <label>Yerel Masaüstü Adresi (İsteğe Bağlı)</label>
-          <input type="url" id="mobServerUrlInput" value="${esc(mState.serverUrl)}" placeholder="http://192.168.1.5:47820" />
-        </div>
-        <div class="m-actions-row">
-          <button type="button" class="m-btn m-btn-primary" id="btnDoSync">🔄 Kaydet & Şimdi Eşitle</button>
-          <button type="button" class="m-btn" id="btnExportMobJson">💾 JSON Yedek</button>
-        </div>
-        <div style="margin-top:8px; font-size:12px; color:var(--muted);">
-          Bekleyen çevrimdışı işlem: <strong>${mState.queue.length}</strong>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+          <span style="font-size:12px; color:var(--muted);">Arka plan: <strong>${esc(getPushStatusLabel())}</strong></span>
+          <button type="button" class="m-btn m-btn-sm" id="btnMobSettingsNotify">🔔 İzni Aç (${esc(notifPerm)})</button>
         </div>
       </div>
 
       <div class="m-card">
-        <h3>🎨 Görünüm, Tema & Bildirimler</h3>
-        <div class="m-sub">Tema, gece modu, büyük yazı, sesli uyarı ve arka plan bildirimlerini buradan yönetin.</div>
-        <div style="margin-top:6px; font-size:12px; color:var(--muted);">
-          Arka plan bildirimi: <strong>${esc(getPushStatusLabel())}</strong>
+        <h3 style="margin:0 0 8px;">🎨 Atmosfer Teması & Renk Skalası</h3>
+        <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:10px;">
+          ${colorScale.map((c) => `
+            <button type="button" data-mob-solidbg="${c.hex}" title="${esc(c.name)}" style="background:${c.hex}; height:34px; border-radius:10px; border:2.5px solid ${pref.customBg === c.hex ? '#ea580c' : 'rgba(148,163,184,0.45)'}; cursor:pointer;"></button>
+          `).join('')}
         </div>
-        <div class="m-actions-row" style="margin-top:10px;">
-          <button type="button" class="m-btn m-btn-primary" id="btnOpenThemeFromSync">🎨 Tema & Gece Modu</button>
-          <button type="button" class="m-btn" id="btnMobSettingsNotify">🔔 Arka Plan Bildirimi (${esc(notifPerm)})</button>
-        </div>
-      </div>
-
-      <div class="m-card">
-        <h3>🤖 Yapay Zeka (Gemini API Anahtarı)</h3>
-        <p class="m-sub">Fotoğraf analizi ve bölgesel çiçek araştırmasını telefonunuzdan bilgisayar kapalıyken çalıştırmak için ücretsiz Google AI Studio anahtarınızı kaydedin. Yalnızca bu telefonda saklanır.</p>
-        <div class="m-field" style="margin-top:8px;">
-          <label>Durum: <strong>${getEffectiveMobGeminiKey() ? '🟢 Tanımlı (Hazır)' : '⚪ Henüz eklenmedi'}</strong></label>
-          <input type="password" id="mobGeminiKeyInput" value="${esc(getStoredMobGeminiKey())}" placeholder="AIza..." autocomplete="off" />
-        </div>
-        <div class="m-actions-row">
-          <button type="button" class="m-btn m-btn-primary" id="btnSaveMobGeminiKey">💾 Anahtarı Kaydet</button>
-          ${getStoredMobGeminiKey() ? '<button type="button" class="m-btn m-btn-red" id="btnClearMobGeminiKey">Sil</button>' : ''}
-        </div>
-      </div>
-
-      <div class="m-card">
-        <h3>📍 Arılık Konumu & Gerçek Rakım</h3>
-        <p class="m-sub">Mevcut Konum: <strong>${esc((mState.data && mState.data.settings && (mState.data.settings.customLocationLabel || [mState.data.settings.district, mState.data.settings.city].filter(Boolean).join(', '))) || 'Belirtilmedi')}</strong>${mState.data && mState.data.settings && mState.data.settings.realAltitudeMeters != null ? ` · ⛰️ ${esc(mState.data.settings.realAltitudeMeters)} m` : ''}</p>
-        <div class="m-actions-row" style="margin-top:8px;">
-          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnOpenLocationFromSync">📍 Konum, Hava & Rakım Ayarla</button>
-        </div>
-      </div>
-
-      <div class="m-card">
-        <h3>📲 Telefonuna Uygulama Olarak Kur</h3>
-        <p class="m-sub">Ana ekrana ekleyerek tarayıcı çubuğu olmadan tam ekran kullanın.</p>
-        <div class="m-actions-row" style="margin-top:10px;">
-          <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnSyncTabInstall">📲 Ana Ekrana Ekle / Kurulum Rehberi</button>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input type="color" id="mobCustomBgPicker" value="${esc(pref.customBg || '#fef3c7')}" style="width:42px; height:34px; padding:2px; border-radius:8px; border:1px solid var(--border);" title="Özel Renk Seç" />
+          <button type="button" class="m-btn m-btn-sm" id="btnMobClearSolidBg">🔄 Varsayılan Tema</button>
         </div>
       </div>
     `;
@@ -3199,6 +3195,130 @@
         navigateMobileTab('flora');
       };
     });
+    document.querySelectorAll('[data-open-bee-info]').forEach((el) => {
+      el.onclick = () => {
+        const wx = getMobHomeWeather();
+        const bee = FL.evaluateBeeActivity
+          ? FL.evaluateBeeActivity({ tempC: wx.tempC, windKmh: wx.windKmh, precipMm: wx.precipMm, hour: new Date().getHours(), desc: wx.desc })
+          : { label: 'durum', reason: 'Hava verisi bekleniyor.', tone: 'muted' };
+        openModal('🐝 Arı Uçuş & Aktivite Durumu', `
+          <div class="m-alert ${bee.tone === 'danger' ? 'danger' : ''}" style="margin-bottom:10px;">
+            <h4 style="font-size:16px;">🐝 Durum: ${esc(bee.label)}</h4>
+            <p style="font-size:14px; line-height:1.5; margin-top:6px;">${esc(bee.reason || 'Hava durumu bilgisi bekleniyor.')}</p>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; text-align:center; font-size:12.5px;">
+            <div class="m-card" style="margin:0; padding:8px;"><strong>${wx.tempC}°C</strong><div class="m-sub">Sıcaklık</div></div>
+            <div class="m-card" style="margin:0; padding:8px;"><strong>${wx.windKmh} km/s</strong><div class="m-sub">Rüzgar</div></div>
+            <div class="m-card" style="margin:0; padding:8px;"><strong>${esc(wx.rainLabel)}</strong><div class="m-sub">Yağış</div></div>
+          </div>
+        `);
+      };
+    });
+    const btnMobWxAutoLoc = document.getElementById('btnMobWxAutoLoc');
+    if (btnMobWxAutoLoc) {
+      btnMobWxAutoLoc.onclick = async (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        btnMobWxAutoLoc.disabled = true;
+        btnMobWxAutoLoc.textContent = '📍 Bulunuyor...';
+        try {
+          let lat = null, lon = null, city = '', district = '';
+          if (navigator.geolocation) {
+            try {
+              const pos = await new Promise((resolve, reject) =>
+                navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000, maximumAge: 60000 })
+              );
+              lat = pos.coords.latitude;
+              lon = pos.coords.longitude;
+            } catch (_e) {}
+          }
+          if (lat == null || lon == null) {
+            try {
+              const w = await (await fetch('https://ipwho.is/')).json();
+              if (w && w.success !== false && w.latitude != null) {
+                lat = Number(w.latitude); lon = Number(w.longitude);
+                city = w.region || w.city || ''; district = w.city || '';
+              }
+            } catch (_e) {}
+          }
+          if (lat == null || lon == null) throw new Error('Konum alınamadı.');
+          try {
+            const rev = await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&accept-language=tr`)).json();
+            const a = (rev && rev.address) || {};
+            if (a.province || a.state) city = a.province || a.state;
+            if (a.town || a.city_district || a.county || a.district) district = a.town || a.city_district || a.county || a.district;
+          } catch (_e) {}
+          if (!mState.data.settings) mState.data.settings = {};
+          const label = [district, city].filter(Boolean).join(', ') || `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+          const patch = { lat: Number(lat), lon: Number(lon), city: city || mState.data.settings.city, district: district || mState.data.settings.district, customLocationLabel: label, locationUpdatedAt: new Date().toISOString() };
+          Object.assign(mState.data.settings, patch);
+          saveLocal();
+          queueMutation('settingsPatch', patch);
+          await fetchMobileWeatherForAlerts();
+          render();
+          showToast(`📍 Konum güncellendi: ${label}`);
+        } catch (err) {
+          showToast('Konum alınamadı: ' + (err && err.message ? err.message : 'Hata'));
+          btnMobWxAutoLoc.disabled = false;
+          btnMobWxAutoLoc.textContent = '📍 Konum';
+        }
+      };
+    }
+    const mobWxHeroCard = document.getElementById('mobWxHeroCard');
+    if (mobWxHeroCard) {
+      mobWxHeroCard.onclick = () => {
+        const s = (mState.data && mState.data.settings) || {};
+        openModal('📍 Şehir & İlçe Seçimi', `
+          <form id="mobQuickCityForm">
+            <div class="m-field"><label>İl (Şehir)</label><input type="text" id="mobQuickCityInput" value="${esc(s.city || '')}" placeholder="Örn: Antalya, Bursa, Ordu" required /></div>
+            <div class="m-field"><label>İlçe (İsteğe Bağlı)</label><input type="text" id="mobQuickDistrictInput" value="${esc(s.district || '')}" placeholder="Örn: Kaş, Silivri, Ünye" /></div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+              ${['İstanbul / Silivri', 'Antalya / Kaş', 'Muğla / Marmaris', 'Ordu / Ünye', 'Bursa / Osmangazi', 'Ankara / Polatlı'].map((p) => `<button type="button" class="m-btn m-btn-sm" data-quick-city="${esc(p)}">${esc(p)}</button>`).join('')}
+            </div>
+            <button type="submit" class="m-btn m-btn-primary m-btn-block">💾 Konumu Uygula</button>
+          </form>
+        `);
+        document.querySelectorAll('[data-quick-city]').forEach((qb) => {
+          qb.onclick = () => {
+            const parts = qb.getAttribute('data-quick-city').split('/').map((x) => x.trim());
+            const cEl = document.getElementById('mobQuickCityInput');
+            const dEl = document.getElementById('mobQuickDistrictInput');
+            if (cEl) cEl.value = parts[0] || '';
+            if (dEl) dEl.value = parts[1] || '';
+          };
+        });
+        const qForm = document.getElementById('mobQuickCityForm');
+        if (qForm) {
+          qForm.onsubmit = async (ev) => {
+            ev.preventDefault();
+            const cityVal = (document.getElementById('mobQuickCityInput') && document.getElementById('mobQuickCityInput').value.trim()) || '';
+            const distVal = (document.getElementById('mobQuickDistrictInput') && document.getElementById('mobQuickDistrictInput').value.trim()) || '';
+            if (!cityVal) return;
+            const query = [distVal, cityVal, 'Turkey'].filter(Boolean).join(', ');
+            const patch = { city: cityVal, district: distVal, customLocationLabel: [distVal, cityVal].filter(Boolean).join(', '), locationUpdatedAt: new Date().toISOString() };
+            try {
+              const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(distVal || cityVal)}&count=3&language=tr&format=json`)).json();
+              const hit = g && Array.isArray(g.results) && g.results[0];
+              if (hit && hit.latitude != null) {
+                patch.lat = Number(hit.latitude);
+                patch.lon = Number(hit.longitude);
+                if (hit.elevation != null) {
+                  patch.realAltitudeMeters = Math.round(Number(hit.elevation));
+                  patch.altitude = patch.realAltitudeMeters >= 900 ? 'yuksek' : patch.realAltitudeMeters >= 400 ? 'orta' : 'alcak';
+                }
+              }
+            } catch (_e) {}
+            if (!mState.data.settings) mState.data.settings = {};
+            Object.assign(mState.data.settings, patch);
+            saveLocal();
+            queueMutation('settingsPatch', patch);
+            closeModal();
+            await fetchMobileWeatherForAlerts();
+            render();
+            showToast(`📍 ${patch.customLocationLabel} seçildi!`);
+          };
+        }
+      };
+    }
     const btnMobFloraLoc = document.getElementById('btnMobFloraLoc');
     if (btnMobFloraLoc) btnMobFloraLoc.onclick = () => navigateMobileTab('location');
     const btnMobResearchFlora = document.getElementById('btnMobResearchFlora');
@@ -4138,6 +4258,64 @@
       // Kullanıcı tıklama jestini kaybetmemek için setTimeout kullanmadan doğrudan çağır
       btnMobSettingsNotify.onclick = () => { handleEnableNotificationsFlow(); };
     }
+    const mobSetBigUiChk = document.getElementById('mobSetBigUiChk');
+    if (mobSetBigUiChk) {
+      mobSetBigUiChk.onchange = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, bigUi: Boolean(mobSetBigUiChk.checked) });
+        showToast(mobSetBigUiChk.checked ? '🧤 Saha Modu (Büyük Yazı) açıldı!' : 'Saha Modu kapatıldı.');
+      };
+    }
+    const mobSetDarkChk = document.getElementById('mobSetDarkChk');
+    if (mobSetDarkChk) {
+      mobSetDarkChk.onchange = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, mode: 'custom', dark: Boolean(mobSetDarkChk.checked) });
+        render();
+      };
+    }
+    const mobSetBeepChk = document.getElementById('mobSetBeepChk');
+    if (mobSetBeepChk) {
+      mobSetBeepChk.onchange = () => {
+        const pref = mState.themePref || loadThemePref();
+        const beepOn = Boolean(mobSetBeepChk.checked);
+        saveThemePref({ ...pref, alertBeep: beepOn, vibrateOnly: beepOn ? false : pref.vibrateOnly });
+        render();
+      };
+    }
+    const mobSetVibrateOnlyChk = document.getElementById('mobSetVibrateOnlyChk');
+    if (mobSetVibrateOnlyChk) {
+      mobSetVibrateOnlyChk.onchange = () => {
+        const pref = mState.themePref || loadThemePref();
+        const vibOnly = Boolean(mobSetVibrateOnlyChk.checked);
+        saveThemePref({ ...pref, vibrateOnly: vibOnly, alertBeep: vibOnly ? false : true });
+        if (vibOnly && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        render();
+        showToast(vibOnly ? '📳 Sadece titreşim modu aktif.' : '🔊 Sesli bildirim modu aktif.');
+      };
+    }
+    document.querySelectorAll('#mContent [data-mob-solidbg]').forEach((b) => {
+      b.onclick = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, mode: 'custom', customBg: b.getAttribute('data-mob-solidbg') });
+        render();
+      };
+    });
+    const setBgPicker = document.getElementById('mobCustomBgPicker');
+    if (setBgPicker) {
+      setBgPicker.oninput = (e) => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, mode: 'custom', customBg: e.target.value });
+      };
+    }
+    const setClrBg = document.getElementById('btnMobClearSolidBg');
+    if (setClrBg) {
+      setClrBg.onclick = () => {
+        const pref = mState.themePref || loadThemePref();
+        saveThemePref({ ...pref, customBg: '' });
+        render();
+      };
+    }
     const btnSaveMobGeminiKey = document.getElementById('btnSaveMobGeminiKey');
     if (btnSaveMobGeminiKey) {
       btnSaveMobGeminiKey.onclick = () => {
@@ -4275,6 +4453,10 @@
   function playAlertBeep() {
     try {
       const pref = mState.themePref || loadThemePref();
+      if (pref.vibrateOnly) {
+        if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
+        return;
+      }
       if (pref.alertBeep === false) return;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -4307,6 +4489,7 @@
           new Promise((_, rej) => setTimeout(() => rej(new Error('SW zaman aşımı (Güvenli kaynak izni gerekli)')), 8000))
         ]);
         const targetReg = readyReg || reg;
+        const pref = mState.themePref || loadThemePref();
         if (targetReg && targetReg.showNotification) {
           await targetReg.showNotification(title, {
             body: bodyText,
@@ -4316,7 +4499,7 @@
             renotify: true,
             requireInteraction: true,
             vibrate: [200, 100, 200],
-            silent: false,
+            silent: Boolean(pref.vibrateOnly),
             data: { tab: 'alerts' }
           });
           return { ok: true };

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aricilik-mobile-v196';
+const CACHE_NAME = 'aricilik-mobile-v197';
 const ASSETS = [
   './',
   './index.html',

@@ -3837,9 +3837,13 @@
       };
     });
     document.querySelectorAll('[data-open-flora]').forEach((el) => {
-      el.onclick = () => {
+      el.onclick = (e) => {
+        if (e && e.preventDefault) e.preventDefault();
         state.activeTab = 'flora';
         render();
+        const mc = document.getElementById('mainContent');
+        if (mc) mc.scrollTop = 0;
+        if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
       };
     });
     const btnRefreshFloraWeather = document.getElementById('btnRefreshFloraWeather');
