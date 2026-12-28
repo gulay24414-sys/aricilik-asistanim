@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.12';
+  const MOBILE_VERSION = '1.7.13';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -108,9 +108,11 @@
       customBg = mState.data.settings.customBgColor;
     }
     if (customBg) {
+      root.style.setProperty('--bg', customBg);
       document.body.style.background = customBg;
       document.body.style.backgroundImage = 'none';
     } else {
+      root.style.removeProperty('--bg');
       document.body.style.background = '';
       document.body.style.backgroundImage = '';
     }
@@ -136,12 +138,27 @@
     if (pref.mode === 'sync' && s.customHeaderColor) {
       customHeaderBg = s.customHeaderColor;
     }
+    const THEME_HEADER_HEX = {
+      honey: '#b45309',
+      forest: '#166534',
+      meadow: '#7e22ce',
+      sunset: '#be123c',
+      winter: '#0369a1'
+    };
+    const hexMatch = String(customHeaderBg || '').match(/#[0-9a-f]{3,8}/i);
+    const resolvedHeaderHex = hexMatch
+      ? hexMatch[0]
+      : (dark ? '#0f172a' : (THEME_HEADER_HEX[theme] || '#b45309'));
+
     if (customHeaderBg) {
       root.style.setProperty('--header-bg', customHeaderBg);
-      const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) metaTheme.setAttribute('content', customHeaderBg);
     } else {
       root.style.removeProperty('--header-bg');
+    }
+    root.style.setProperty('--header-solid', resolvedHeaderHex);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme && metaTheme.getAttribute('content') !== resolvedHeaderHex) {
+      metaTheme.setAttribute('content', resolvedHeaderHex);
     }
     const topbar = document.querySelector('.m-topbar');
     const logoBg = pref.logoBg || (pref.mode === 'sync' ? s.logoBgColor : '') || '';
@@ -2868,26 +2885,45 @@
   let audioChunks = [];
   let voiceRecObj = null;
   let liveVoiceTranscript = '';
+  let interimVoiceTranscript = '';
 
-  async function toggleAudioRecording() {
+  function updateFabMicState() {
+    const fab = document.getElementById('btnHomeFabMic');
+    const ico = document.getElementById('mFabMicIco');
+    const status = document.getElementById('mFabMicStatus');
+    if (!fab) return;
+    const shouldShow = mState.tab === 'home' || mState.recording;
+    fab.style.display = shouldShow ? 'flex' : 'none';
+    fab.classList.toggle('recording', Boolean(mState.recording));
+    if (ico) ico.textContent = mState.recording ? '⏹️' : '🎙️';
+    fab.setAttribute('title', mState.recording ? 'Kaydı Bitir' : 'Sesli Not Kaydet');
+    fab.setAttribute('aria-label', mState.recording ? 'Kaydı Bitir' : 'Sesli Not Kaydet');
+    if (status) {
+      status.style.display = mState.recording ? 'block' : 'none';
+    }
+  }
+
+  async function toggleAudioRecording(opts = {}) {
     const btn = document.getElementById('btnToggleAudioRec');
     if (mState.recording && mediaRec) {
       if (voiceRecObj) { try { voiceRecObj.stop(); } catch (_e) {} }
-      mediaRec.stop();
+      try { mediaRec.stop(); } catch (_e) {}
       mState.recording = false;
       if (btn) btn.textContent = '⏺️ Ses Kaydı Başlat';
+      updateFabMicState();
       return;
     }
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showToast('Yerel ağda (HTTP) mikrofon erişimi tarayıcı tarafından kısıtlı. Yukarıdaki Yazılı Not kutusunu kullanabilirsiniz.');
+        showToast('Yerel ağda (HTTP) mikrofon erişimi tarayıcı tarafından kısıtlı. Notlar sekmesinden yazılı not ekleyebilirsiniz.');
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunks = [];
       liveVoiceTranscript = '';
+      interimVoiceTranscript = '';
+      mState._recordingSource = opts.source || 'notes';
       mediaRec = new MediaRecorder(stream);
-      const hiveId = (document.getElementById('voiceHiveSelect') && document.getElementById('voiceHiveSelect').value) || mState.selectedHiveId || ((mState.data.hives[0] && mState.data.hives[0].id) || '');
       const typedText = (document.getElementById('voiceNoteText') && document.getElementById('voiceNoteText').value.trim()) || '';
 
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2896,13 +2932,18 @@
           voiceRecObj = new SR();
           voiceRecObj.lang = 'tr-TR';
           voiceRecObj.continuous = true;
-          voiceRecObj.interimResults = false;
+          voiceRecObj.interimResults = true;
           voiceRecObj.onresult = (ev) => {
+            let interim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              const t = (ev.results[i][0] && ev.results[i][0].transcript) || '';
               if (ev.results[i].isFinal) {
-                liveVoiceTranscript += (liveVoiceTranscript ? ' ' : '') + ev.results[i][0].transcript;
+                liveVoiceTranscript += (liveVoiceTranscript ? ' ' : '') + t;
+              } else {
+                interim += (interim ? ' ' : '') + t;
               }
             }
+            interimVoiceTranscript = interim;
           };
           voiceRecObj.start();
         } catch (_e) { voiceRecObj = null; }
@@ -2914,8 +2955,13 @@
         const blob = new Blob(audioChunks, { type: mediaRec.mimeType || 'audio/webm' });
         const reader = new FileReader();
         reader.onloadend = async () => {
+          if (voiceRecObj) {
+            await new Promise((r) => setTimeout(r, 280));
+            voiceRecObj = null;
+          }
+          const spokenLive = [liveVoiceTranscript, interimVoiceTranscript].filter(Boolean).join(' ').trim();
           let aiTrans = '';
-          if (!liveVoiceTranscript && !typedText && navigator.onLine) {
+          if (!spokenLive && !typedText && navigator.onLine) {
             try {
               const base = (mState.serverUrl || window.location.origin).replace(/\/+$/, '');
               const resp = await fetch(`${base}/api/transcribe-audio`, {
@@ -2927,15 +2973,18 @@
               if (trJson && trJson.ok && trJson.transcript) aiTrans = trJson.transcript;
             } catch (_e) {}
           }
-          const finalTranscript = (liveVoiceTranscript || aiTrans || typedText || 'Sesli saha notu').trim();
+          const finalTranscript = (spokenLive || aiTrans || typedText || 'Sesli saha notu').trim();
           const hivesList = mState.data.hives || [];
           const detected = U && typeof U.detectHiveFromTranscript === 'function'
             ? U.detectHiveFromTranscript(finalTranscript, hivesList)
             : { hive: null, matched: false };
           const explicitSelect = document.getElementById('voiceHiveSelect') ? document.getElementById('voiceHiveSelect').value : '';
+          const fromHomeFab = mState._recordingSource === 'home-fab';
           const targetHive = detected.matched
             ? detected.hive
-            : (explicitSelect ? hivesList.find((x) => x.id === explicitSelect) : (mState.selectedHiveId ? hivesList.find((x) => x.id === mState.selectedHiveId) : null));
+            : (fromHomeFab
+              ? null
+              : (explicitSelect ? hivesList.find((x) => x.id === explicitSelect) : (mState.selectedHiveId ? hivesList.find((x) => x.id === mState.selectedHiveId) : null)));
           const resolvedHiveId = targetHive ? targetHive.id : '';
           const nowIso = new Date().toISOString();
 
@@ -2977,8 +3026,10 @@
           saveLocal();
           render();
           if (targetHive) {
-            showToast(`🎙️ "${targetHive.name}" algılandı ve kovan geçmişine kaydedildi!`);
-          } else if (hivesList.length > 0) {
+            showToast(`🎙️ "${targetHive.name}" kovanına kaydedildi!`);
+          } else if (fromHomeFab || hivesList.length === 0) {
+            showToast('🎙️ Genel notlara kaydedildi!');
+          } else {
             openModal('🎙️ Kovan Seç veya Genel Not Olarak Bırak', `
               <p class="m-sub" style="margin-bottom:8px;">Metinde net bir kovan adı bulunamadı: <strong>"${esc(finalTranscript)}"</strong></p>
               <div class="m-field">
@@ -3008,16 +3059,15 @@
                 render();
               };
             }
-          } else {
-            showToast('Sesli not genel notlara kaydedildi!');
           }
         };
         reader.readAsDataURL(blob);
       };
       mediaRec.start();
       mState.recording = true;
-      render();
-      showToast('Ses kaydı & yazıya çevirme başladı...');
+      updateFabMicState();
+      if (mState.tab === 'notes') render();
+      showToast('🎙️ Ses kaydı başladı, bitirmek için tekrar dokunun...');
     } catch (err) {
       showToast('Mikrofon izni alınamadı: ' + err.message);
     }
@@ -4584,6 +4634,7 @@
   function render() {
     applyMobileTheme();
     updateHeaderBadges();
+    updateFabMicState();
     document.querySelectorAll('[data-mtab]').forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-mtab') === mState.tab);
     });
@@ -4945,6 +4996,8 @@
     };
     document.getElementById('btnTopSync').onclick = () => syncWithDesktop(false);
     document.getElementById('btnTopVoice').onclick = startVoiceCommand;
+    const btnHomeFabMic = document.getElementById('btnHomeFabMic');
+    if (btnHomeFabMic) btnHomeFabMic.onclick = () => toggleAudioRecording({ source: 'home-fab' });
     const btnTopTheme = document.getElementById('btnTopTheme');
     if (btnTopTheme) btnTopTheme.onclick = openMobThemeModal;
     const btnTopQr = document.getElementById('btnTopQr');

@@ -6378,16 +6378,34 @@
         const res = await window.apiaryBridge.transcribeAudio(v.audioDataUrl);
         if (res && res.ok && res.transcript) {
           v.transcript = res.transcript;
-          if (!Array.isArray(state.data.generalNotes)) state.data.generalNotes = [];
-          const hObj = (state.data.hives || []).find((h) => h.id === v.hiveId);
-          state.data.generalNotes.unshift({
-            id: `gn-tr-${v.id}`,
-            createdAt: v.createdAt || new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            category: 'Sesli Not Çevirisi',
-            title: `${hObj ? hObj.name + ' — ' : ''}Sesli Not`,
-            body: res.transcript
-          });
+          const hivesList = state.data.hives || [];
+          let targetHive = hivesList.find((h) => h.id === v.hiveId) || null;
+          if (!targetHive && U && typeof U.detectHiveFromTranscript === 'function') {
+            const det = U.detectHiveFromTranscript(res.transcript, hivesList);
+            if (det && det.matched && det.hive) {
+              targetHive = det.hive;
+              v.hiveId = targetHive.id;
+            }
+          }
+          if (targetHive) {
+            if (!Array.isArray(state.data.inspections)) state.data.inspections = [];
+            state.data.inspections.unshift({
+              id: `insp-v-tr-${v.id}`,
+              hiveId: targetHive.id,
+              date: (v.createdAt || '').slice(0, 10) || todayIso(),
+              notes: `[Sesli Not] ${res.transcript}`
+            });
+          } else {
+            if (!Array.isArray(state.data.generalNotes)) state.data.generalNotes = [];
+            state.data.generalNotes.unshift({
+              id: `gn-tr-${v.id}`,
+              createdAt: v.createdAt || new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+              category: 'Sesli Not Çevirisi',
+              title: 'Sesli Not (Genel)',
+              body: res.transcript
+            });
+          }
           changed = true;
         }
       }

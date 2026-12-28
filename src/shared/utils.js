@@ -54,11 +54,21 @@
     if (!text || list.length === 0) return { hive: null, matched: false };
     const low = text.toLocaleLowerCase('tr-TR');
 
+    const foldTr = (s) => String(s || '')
+      .toLocaleLowerCase('tr-TR')
+      .replace(/ç/g, 'c')
+      .replace(/ğ/g, 'g')
+      .replace(/ı/g, 'i')
+      .replace(/ö/g, 'o')
+      .replace(/ş/g, 's')
+      .replace(/ü/g, 'u');
+    const folded = foldTr(low);
+
     // 1. Tam kovan adı eşleşmesi (uzundan kısaya)
     const sorted = [...list].sort((a, b) => String(b.name || '').length - String(a.name || '').length);
     for (const h of sorted) {
       const hName = String(h.name || '').trim().toLocaleLowerCase('tr-TR');
-      if (hName && low.includes(hName)) return { hive: h, matched: true };
+      if (hName && (low.includes(hName) || folded.includes(foldTr(hName)))) return { hive: h, matched: true };
     }
 
     // 2. "Kovan 1", "Kovan #2", "1 numaralı kovan", "2 nolu kovan", "3. kovan" kalıpları
