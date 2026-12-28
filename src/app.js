@@ -517,8 +517,24 @@
     _cloudPullInFlight = true;
     try {
       const r = await CS.pullFromSupabase(cfg);
-      if (!r || !r.ok || r.empty || !r.data || typeof r.data !== 'object') return false;
+      if (!r || !r.ok) return false;
+      if (r.empty || !r.data || typeof r.data !== 'object') {
+        if (Array.isArray(state.data && state.data.hives) && state.data.hives.length > 0 && CS.pushToSupabase) {
+          const pr = await CS.pushToSupabase(cfg, state.data);
+          if (pr && pr.ok && pr.pushedAt) _lastCloudUpdatedAt = pr.pushedAt;
+        }
+        return false;
+      }
       if (_cloudPushPending) return false;
+      const remoteHives = Array.isArray(r.data.hives) ? r.data.hives : [];
+      const localHives = Array.isArray(state.data && state.data.hives) ? state.data.hives : [];
+      if (remoteHives.length === 0 && localHives.length > 0) {
+        if (CS.pushToSupabase) {
+          const pr = await CS.pushToSupabase(cfg, state.data);
+          if (pr && pr.ok && pr.pushedAt) _lastCloudUpdatedAt = pr.pushedAt;
+        }
+        return false;
+      }
       const remoteTs = r.updatedAt || '';
       const prevS = (state.data && state.data.settings) || {};
       const nextS = (r.data && r.data.settings) || {};
@@ -6145,7 +6161,11 @@
     }
     const btnShowCloudQr = document.getElementById('btnShowCloudQr');
     if (btnShowCloudQr) {
-      btnShowCloudQr.onclick = () => {
+      btnShowCloudQr.onclick = async () => {
+        if (!state.data.settings.cloudSyncCode && !state.data.settings.qrToken) {
+          state.data.settings.cloudSyncCode = ensureQrToken();
+          await persistData();
+        }
         const cfg = getDesktopCloudCfg();
         if (!cfg.syncCode) cfg.syncCode = ensureQrToken();
         const cloudUrl = CS.buildCloudMobileLink ? CS.buildCloudMobileLink(cfg) : 'https://gulay24414-sys.github.io/aricilik-asistanim/';
@@ -6153,8 +6173,19 @@
         openModal('📱 HTTPS Telefon Uygulaması & Bulut QR', `
           <p style="font-size:13px; margin:0 0 10px;">Telefonunuzun kamerasıyla bu QR kodu okutun. Bilgisayar kapalıyken bile çalışan <strong>HTTPS</strong> sürümü açılacaktır:</p>
           <div style="text-align:center; padding:12px; background:#fff; border-radius:12px; margin-bottom:10px;">${qrSvg}</div>
+          <div style="font-size:12px; margin-bottom:8px;"><strong>Eşitleme Kodu:</strong> <code>${escapeHtml(cfg.syncCode)}</code> <span id="cloudQrSyncBadge" style="font-size:11px; color:var(--text-muted);">(Buluta gönderiliyor…)</span></div>
           <div style="font-size:11.5px; word-break:break-all; background:var(--surface-alt); padding:8px; border-radius:8px; border:1px solid var(--border);">${escapeHtml(cloudUrl)}</div>
         `);
+        if (CS.isConfigured && CS.isConfigured(cfg) && CS.pushToSupabase) {
+          const pr = await CS.pushToSupabase(cfg, state.data);
+          const b = document.getElementById('cloudQrSyncBadge');
+          if (b) {
+            b.textContent = pr && pr.ok
+              ? `✓ Buluta yüklendi (${(state.data.hives || []).length} kovan)`
+              : `⚠️ Bulut hatası: ${(pr && pr.error) || 'Gönderilemedi'}`;
+          }
+          if (pr && pr.ok && pr.pushedAt) _lastCloudUpdatedAt = pr.pushedAt;
+        }
       };
     }
     const btnCopySupabaseSql = document.getElementById('btnCopySupabaseSql');
@@ -6423,6 +6454,10 @@
   async function init() {
     if (window.apiaryBridge) {
       state.data = await window.apiaryBridge.loadData();
+      if (state.data && state.data.settings && !state.data.settings.qrToken) {
+        ensureQrToken();
+        await saveLocalDesktopOnly();
+      }
       state.appInfo = await window.apiaryBridge.getAppInfo();
       if (window.apiaryBridge.getMobileInfo) {
         state.mobileInfo = await window.apiaryBridge.getMobileInfo();

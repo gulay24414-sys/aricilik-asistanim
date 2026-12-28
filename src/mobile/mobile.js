@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.13';
+  const MOBILE_VERSION = '1.7.14';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -49,6 +49,34 @@
     try {
       localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cfg || {}));
     } catch (_e) {}
+    try {
+      if (typeof caches !== 'undefined' && cfg && cfg.syncCode) {
+        caches.open('aricilik-cfg-v1').then((cache) => {
+          cache.put('/cloud-cfg.json', new Response(JSON.stringify(cfg), { headers: { 'Content-Type': 'application/json' } }));
+        }).catch(() => {});
+      }
+    } catch (_e2) {}
+  }
+
+  async function restoreCloudCfgFromCache() {
+    try {
+      const cur = loadCloudCfg();
+      if (cur && cur.syncCode) return cur;
+      if (typeof caches === 'undefined') return cur;
+      const cache = await caches.open('aricilik-cfg-v1');
+      const resp = await cache.match('/cloud-cfg.json');
+      if (!resp) return cur;
+      const parsed = await resp.json();
+      if (parsed && parsed.syncCode) {
+        saveCloudCfg({
+          syncCode: parsed.syncCode,
+          supabaseUrl: parsed.supabaseUrl || CS.DEFAULT_SUPABASE_URL || '',
+          supabaseAnonKey: parsed.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || ''
+        });
+        return loadCloudCfg();
+      }
+    } catch (_e) {}
+    return loadCloudCfg();
   }
 
   const MOB_THEMES = [
@@ -524,13 +552,20 @@
       if (!CS.isConfigured || !CS.isConfigured(cloudCfg)) return false;
       if (mState.queue.length > 0 && CS.pushToSupabase) {
         let mergedData = mState.data;
+        let hasRemoteData = false;
         if (CS.pullFromSupabase) {
           try {
             const remote = await CS.pullFromSupabase(cloudCfg);
             if (remote && remote.ok && remote.data && typeof remote.data === 'object') {
               mergedData = applyQueuedPayloadToData(remote.data, buildSyncPayload());
+              hasRemoteData = true;
             }
           } catch (_e) {}
+        }
+        const hasLocalHives = Array.isArray(mergedData && mergedData.hives) && mergedData.hives.length > 0;
+        if (!hasRemoteData && !hasLocalHives) {
+          if (!silent) showToast('☁️ Bulutta henüz kayıtlı kovan verisi yok. Önce PC uygulamasından Buluta Gönder yapın.');
+          return false;
         }
         const pr = await CS.pushToSupabase(cloudCfg, mergedData);
         if (pr && pr.ok) {
@@ -551,9 +586,11 @@
           saveLocal();
           const nextLoc = `${(mState.data && mState.data.settings && mState.data.settings.lat) || ''},${(mState.data && mState.data.settings && mState.data.settings.lon) || ''},${(mState.data && mState.data.settings && mState.data.settings.city) || ''}`;
           if (nextLoc !== prevLoc) fetchMobileWeatherForAlerts().catch(() => {});
-          if (!silent) showToast('☁️ Güncel veriler buluttan alındı!');
+          if (!silent) showToast(`☁️ Güncel veriler buluttan alındı! (${(gr.data.hives || []).length} kovan)`);
           render();
           return true;
+        } else if (gr && gr.ok && gr.empty && !silent) {
+          showToast(`☁️ "${cloudCfg.syncCode}" kodu için bulutta henüz veri yok. PC'de Bulut QR veya Gönder'e basın.`);
         }
       }
       return false;
@@ -1547,7 +1584,26 @@
           </div>
         </div>
       </div>
-      ${hives.length === 0 ? '<div class="m-card"><p>Henüz kovan verisi yok. Senkron sekmesinden masaüstünden verileri çekin.</p></div>' : hives.map((h) => {
+      ${hives.length === 0 ? (() => {
+        const cCfg = loadCloudCfg();
+        const hasCode = Boolean(cCfg && cCfg.syncCode);
+        return `
+          <div class="m-card">
+            <h3 style="margin:0 0 6px;">☁️ Kovanlar Henüz Yüklenmedi</h3>
+            ${hasCode ? `
+              <p class="m-sub" style="margin-bottom:10px;">Bağlı Eşitleme Kodu: <strong>${esc(cCfg.syncCode)}</strong>. Bilgisayarınızdaki kovanları çekmek için dokunun:</p>
+              <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnMobHivesPullNow">🔄 Şimdi Buluttan Çek</button>
+            ` : `
+              <p class="m-sub" style="margin-bottom:10px;">PC uygulamanızdaki <strong>Ayarlar → Bulut (Supabase) &amp; HTTPS</strong> bölümündeki Eşitleme Kodunu girin veya <strong>HTTPS QR</strong> kodunu okutun:</p>
+              <div class="m-field">
+                <label>Arılık Eşitleme Kodu</label>
+                <input type="text" id="mobQuickSyncCode" placeholder="ör: a1b2c3d4" />
+              </div>
+              <button type="button" class="m-btn m-btn-primary m-btn-block" id="btnMobQuickSyncConnect">☁️ Bağlan ve Kovanları Çek</button>
+            `}
+          </div>
+        `;
+      })() : hives.map((h) => {
         const q = getQueenColor(h.queenYear);
         const total = Number(h.broodBoxFrames || 0) + Number(h.superFrames || 0) + Number(h.super2Frames || 0) + Number(h.super3Frames || 0);
         return `
@@ -3850,6 +3906,23 @@
     if (btnThemeSync) btnThemeSync.onclick = openMobThemeModal;
     const btnScanQuick = document.getElementById('btnMobScanQuick');
     if (btnScanQuick) btnScanQuick.onclick = () => navigateMobileTab('qr');
+    const btnHivesPullNow = document.getElementById('btnMobHivesPullNow');
+    if (btnHivesPullNow) btnHivesPullNow.onclick = () => syncWithDesktop(false);
+    const btnQuickSyncConnect = document.getElementById('btnMobQuickSyncConnect');
+    if (btnQuickSyncConnect) {
+      btnQuickSyncConnect.onclick = async () => {
+        const inp = document.getElementById('mobQuickSyncCode');
+        const code = inp ? inp.value.trim() : '';
+        if (!code) { showToast('Lütfen PC uygulamasındaki Eşitleme Kodunu girin.'); return; }
+        const cur = loadCloudCfg();
+        saveCloudCfg({
+          supabaseUrl: cur.supabaseUrl || CS.DEFAULT_SUPABASE_URL || '',
+          supabaseAnonKey: cur.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || '',
+          syncCode: code
+        });
+        await syncWithDesktop(false);
+      };
+    }
     const btnAnalyzeQuick = document.getElementById('btnMobAnalyzeQuick');
     if (btnAnalyzeQuick) btnAnalyzeQuick.onclick = () => { mState.tab = 'analyze'; render(); };
 
@@ -4888,6 +4961,7 @@
       } catch (_e) {}
     }
     loadLocal();
+    await restoreCloudCfgFromCache();
     const params = new URLSearchParams(window.location.search);
     const hiveParam = params.get('hive');
     if (hiveParam) {
