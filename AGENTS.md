@@ -12,3 +12,7 @@ Bu depoda (`aricilik-takip`) yapılan her kod değişikliğinin ardından, kulla
    - Sürüm artışından sonra `npm test` (`npm.cmd test`) komutunu tekrar çalıştırıp `ALL_TESTS_PASSED` sonucunu doğrula.
    - Değişen dosyaları `git add`, `git commit`, `git tag v<yeni-sürüm>` ile etiketle ve `git push origin main --tags` ile GitHub'a gönder.
    - Böylece `main` push'u GitHub Pages'ı (telefon PWA), `v*` etiketi ise GitHub Releases'ı (masaüstü otomatik güncelleme) eşzamanlı günceller.
+4. **PC Masaüstü `.exe` Dosyalarını Güncelle:**
+   - Eski derleme kalıntılarını temizlemek için `dist/` klasörünü sil (`Remove-Item -Path dist -Recurse -Force -ErrorAction SilentlyContinue`).
+   - Yeni sürüm için hem kurulum (`nsis`) hem taşınabilir (`portable`) `.exe` dosyalarını oluştur: `.\node_modules\.bin\electron-builder.cmd --win --publish never`.
+   - Bilgisayarda kurulu uygulamayı güncellemek için yeni kurulum dosyasını sessiz modda çalıştır: `Start-Process -FilePath ".\dist\Arıcılık Asistanım Setup <yeni-sürüm>.exe" -ArgumentList "/S" -Wait`.
