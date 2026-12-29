@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.14';
+  const MOBILE_VERSION = '1.7.15';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -1053,6 +1053,24 @@
         </div>
       </div>
 
+      <div class="m-card" style="border:1.5px solid ${isCloud ? '#16a34a' : '#ea580c'};">
+        <div class="m-card-head" style="margin-bottom:6px;">
+          <h3 style="margin:0;">☁️ Masaüstü & Bulut Bağlantısı</h3>
+          <span class="m-pill ${isCloud ? 'ok' : 'warn'}">${isCloud ? 'Bağlı' : 'Kod Gerekli'}</span>
+        </div>
+        <p style="margin:0 0 8px; font-size:12px; color:var(--muted);">
+          Bilgisayardaki <strong>Ayarlar → Bulut (Supabase) & HTTPS</strong> bölümündeki Arılık Eşitleme Kodunu girip <strong>Eşitle</strong>ye basın.
+        </p>
+        <div class="m-field" style="margin-bottom:8px;">
+          <label for="mobCloudCodeInput">Arılık Eşitleme Kodu</label>
+          <input type="text" id="mobCloudCodeInput" value="${esc(cloudCfg.syncCode || '')}" placeholder="ör: wqhm8xp43i" autocomplete="off" />
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="m-btn m-btn-primary m-btn-sm" id="btnMobSaveCloudCode">💾 Kodu Kaydet & Eşitle</button>
+          <button type="button" class="m-btn m-btn-sm" id="btnMobScanSyncQr">📷 QR Okut</button>
+        </div>
+      </div>
+
       <div class="m-card" style="border:1.5px solid #f59e0b;">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
@@ -1147,6 +1165,8 @@
 
   function renderHomeTab() {
     const hives = (mState.data && mState.data.hives) || [];
+    const cloudCfgHome = loadCloudCfg();
+    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     const activeCount = hives.filter((h) => h.status === 'Aktif').length;
     const totalFrames = hives.reduce((sum, h) => sum + Number(h.broodBoxFrames || 0) + Number(h.superFrames || 0) + Number(h.super2Frames || 0) + Number(h.super3Frames || 0), 0);
     const dismissed = getDismissedAlertSet();
@@ -1171,6 +1191,16 @@
 
     return `
       <div id="mPtrBanner" class="m-ptr-pill">⬇️ Yenilemek için bırakın</div>
+      ${hives.length === 0 && !isCloudHome ? `
+        <div class="m-card" style="border:1.5px solid #ea580c; background:rgba(255,247,237,0.96);">
+          <h3 style="margin:0 0 6px;">🔗 Masaüstü Kovanlarını Bağla</h3>
+          <p style="margin:0 0 10px; font-size:13px;">Henüz eşitleme kodu kayıtlı değil. PC uygulamasındaki <strong>Ayarlar → Bulut & HTTPS</strong> kodunu girin veya QR okutun.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="m-btn m-btn-primary m-btn-sm" data-go-settings-sync="1">🔑 Kod Gir</button>
+            <button type="button" class="m-btn m-btn-sm" data-go-qr-sync="1">📷 QR Okut</button>
+          </div>
+        </div>
+      ` : ''}
       <div class="m-card m-hero-card">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
@@ -1565,6 +1595,8 @@
 
   function renderHivesTab() {
     const hives = (mState.data && mState.data.hives) || [];
+    const cloudCfgHome = loadCloudCfg();
+    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     if (mState.selectedHiveId) {
       const found = hives.find((h) => h.id === mState.selectedHiveId);
       if (found) return renderHiveDetail(found);
@@ -1944,6 +1976,8 @@
 
   function renderAnalyzeTab() {
     const hives = (mState.data && mState.data.hives) || [];
+    const cloudCfgHome = loadCloudCfg();
+    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     const symptoms = [
       { id: 'varroa_mite', label: 'Arı üzerinde kırmızı-kahverengi parazit (Varroa)' },
       { id: 'deformed_wing', label: 'Kanatsız veya kıvrık kanatlı arılar' },
@@ -2044,6 +2078,8 @@
 
   function renderQrTab() {
     const hives = (mState.data && mState.data.hives) || [];
+    const cloudCfgHome = loadCloudCfg();
+    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     const firstId = hives[0] ? hives[0].id : 'kovan-1';
     const selId = mState.selectedHiveId || firstId;
     const url = getHiveUrl(selId);
@@ -2103,6 +2139,8 @@
 
   function renderVoiceTab() {
     const hives = (mState.data && mState.data.hives) || [];
+    const cloudCfgHome = loadCloudCfg();
+    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     const notes = [...((mState.data && mState.data.voiceNotes) || [])].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
     return `
@@ -2143,6 +2181,8 @@
 
   function renderNotesTab() {
     const hives = (mState.data && mState.data.hives) || [];
+    const cloudCfgHome = loadCloudCfg();
+    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     const notes = [...((mState.data && mState.data.voiceNotes) || [])].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const gNotes = [...((mState.data && mState.data.generalNotes) || [])].sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
     const fmtDateTime = (iso) => {
@@ -2506,6 +2546,16 @@
     ];
     return `
       <div id="mPtrBanner" class="m-ptr-pill">⬇️ Yenilemek için bırakın</div>
+      ${hives.length === 0 && !isCloudHome ? `
+        <div class="m-card" style="border:1.5px solid #ea580c; background:rgba(255,247,237,0.96);">
+          <h3 style="margin:0 0 6px;">🔗 Masaüstü Kovanlarını Bağla</h3>
+          <p style="margin:0 0 10px; font-size:13px;">Henüz eşitleme kodu kayıtlı değil. PC uygulamasındaki <strong>Ayarlar → Bulut & HTTPS</strong> kodunu girin veya QR okutun.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="m-btn m-btn-primary m-btn-sm" data-go-settings-sync="1">🔑 Kod Gir</button>
+            <button type="button" class="m-btn m-btn-sm" data-go-qr-sync="1">📷 QR Okut</button>
+          </div>
+        </div>
+      ` : ''}
       <div class="m-card m-hero-card">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
@@ -2517,6 +2567,24 @@
         <div style="font-size:12px; opacity:0.94; margin-top:4px;">
           Bağlantı: <strong>${isCloud ? '☁️ Bulut (Aktif)' : '🏠 Yerel Ağ'}</strong> ·
           Son Eşitleme: <strong>${mState.lastSync ? new Date(mState.lastSync).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : 'Henüz yok'}</strong>
+        </div>
+      </div>
+
+      <div class="m-card" style="border:1.5px solid ${isCloud ? '#16a34a' : '#ea580c'};">
+        <div class="m-card-head" style="margin-bottom:6px;">
+          <h3 style="margin:0;">☁️ Masaüstü & Bulut Bağlantısı</h3>
+          <span class="m-pill ${isCloud ? 'ok' : 'warn'}">${isCloud ? 'Bağlı' : 'Kod Gerekli'}</span>
+        </div>
+        <p style="margin:0 0 8px; font-size:12px; color:var(--muted);">
+          Bilgisayardaki <strong>Ayarlar → Bulut (Supabase) & HTTPS</strong> bölümündeki Arılık Eşitleme Kodunu girip <strong>Eşitle</strong>ye basın.
+        </p>
+        <div class="m-field" style="margin-bottom:8px;">
+          <label for="mobCloudCodeInput">Arılık Eşitleme Kodu</label>
+          <input type="text" id="mobCloudCodeInput" value="${esc(cloudCfg.syncCode || '')}" placeholder="ör: wqhm8xp43i" autocomplete="off" />
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="m-btn m-btn-primary m-btn-sm" id="btnMobSaveCloudCode">💾 Kodu Kaydet & Eşitle</button>
+          <button type="button" class="m-btn m-btn-sm" id="btnMobScanSyncQr">📷 QR Okut</button>
         </div>
       </div>
 
@@ -2776,6 +2844,8 @@
 
   function openMobBulkActionModal() {
     const hives = (mState.data && mState.data.hives) || [];
+    const cloudCfgHome = loadCloudCfg();
+    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     if (hives.length === 0) {
       showToast('Önce kovan ekleyin veya masaüstünden eşitleyin.');
       return;
@@ -3327,6 +3397,21 @@
     let hiveId = '';
     try {
       const u = new URL(val);
+      const parsedCloud = CS.parseCloudConfigFromUrl ? CS.parseCloudConfigFromUrl(u.search, u.hash) : null;
+      if (parsedCloud && parsedCloud.syncCode) {
+        stopQrCamera();
+        saveCloudCfg({
+          syncCode: parsedCloud.syncCode,
+          supabaseUrl: parsedCloud.supabaseUrl || CS.DEFAULT_SUPABASE_URL || '',
+          supabaseAnonKey: parsedCloud.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || ''
+        });
+        showToast(`☁️ Eşitleme kodu alındı (${parsedCloud.syncCode}), veriler çekiliyor...`);
+        syncWithDesktop(false).then(() => {
+          ensureWebPushSubscription(true);
+          navigateMobileTab('hives');
+        });
+        return;
+      }
       hiveId = u.searchParams.get('hive') || '';
     } catch (_e) {
       if (val.startsWith('kovan-')) hiveId = val;
@@ -3394,6 +3479,12 @@
       card.onclick = () => {
         navigateMobileTab('hives', card.getAttribute('data-open-hive'));
       };
+    });
+    document.querySelectorAll('[data-go-settings-sync]').forEach((el) => {
+      el.onclick = () => { navigateMobileTab('settings'); };
+    });
+    document.querySelectorAll('[data-go-qr-sync]').forEach((el) => {
+      el.onclick = () => { navigateMobileTab('qr'); };
     });
     document.querySelectorAll('[data-open-flora]').forEach((el) => {
       el.onclick = () => {
@@ -4455,6 +4546,32 @@
         }
         syncWithDesktop(false).then(() => ensureWebPushSubscription(true));
       };
+    }
+    const btnMobSaveCloudCode = document.getElementById('btnMobSaveCloudCode');
+    if (btnMobSaveCloudCode) {
+      btnMobSaveCloudCode.onclick = () => {
+        const codeInp = document.getElementById('mobCloudCodeInput');
+        const codeVal = codeInp ? codeInp.value.trim() : '';
+        if (!codeVal) {
+          showToast('Lütfen bilgisayardaki Arılık Eşitleme Kodunu girin.');
+          return;
+        }
+        const cur = loadCloudCfg();
+        saveCloudCfg({
+          syncCode: codeVal,
+          supabaseUrl: cur.supabaseUrl || CS.DEFAULT_SUPABASE_URL || '',
+          supabaseAnonKey: cur.supabaseAnonKey || CS.DEFAULT_SUPABASE_ANON_KEY || ''
+        });
+        syncWithDesktop(false).then((ok) => {
+          if (ok && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            ensureWebPushSubscription(true);
+          }
+        });
+      };
+    }
+    const btnMobScanSyncQr = document.getElementById('btnMobScanSyncQr');
+    if (btnMobScanSyncQr) {
+      btnMobScanSyncQr.onclick = () => { navigateMobileTab('qr'); };
     }
     const btnMobSettingsNotify = document.getElementById('btnMobSettingsNotify');
     if (btnMobSettingsNotify) {
