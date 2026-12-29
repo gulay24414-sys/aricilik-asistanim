@@ -1,5 +1,5 @@
 (function () {
-  const MOBILE_VERSION = '1.7.15';
+  const MOBILE_VERSION = '1.7.16';
   const EMBEDDED_MOBILE_GEMINI_KEY = '';
   const GEMINI_KEY_STORAGE = 'aricilik_mob_gemini_key';
 
@@ -1053,24 +1053,6 @@
         </div>
       </div>
 
-      <div class="m-card" style="border:1.5px solid ${isCloud ? '#16a34a' : '#ea580c'};">
-        <div class="m-card-head" style="margin-bottom:6px;">
-          <h3 style="margin:0;">☁️ Masaüstü & Bulut Bağlantısı</h3>
-          <span class="m-pill ${isCloud ? 'ok' : 'warn'}">${isCloud ? 'Bağlı' : 'Kod Gerekli'}</span>
-        </div>
-        <p style="margin:0 0 8px; font-size:12px; color:var(--muted);">
-          Bilgisayardaki <strong>Ayarlar → Bulut (Supabase) & HTTPS</strong> bölümündeki Arılık Eşitleme Kodunu girip <strong>Eşitle</strong>ye basın.
-        </p>
-        <div class="m-field" style="margin-bottom:8px;">
-          <label for="mobCloudCodeInput">Arılık Eşitleme Kodu</label>
-          <input type="text" id="mobCloudCodeInput" value="${esc(cloudCfg.syncCode || '')}" placeholder="ör: wqhm8xp43i" autocomplete="off" />
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="m-btn m-btn-primary m-btn-sm" id="btnMobSaveCloudCode">💾 Kodu Kaydet & Eşitle</button>
-          <button type="button" class="m-btn m-btn-sm" id="btnMobScanSyncQr">📷 QR Okut</button>
-        </div>
-      </div>
-
       <div class="m-card" style="border:1.5px solid #f59e0b;">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>
@@ -1595,8 +1577,6 @@
 
   function renderHivesTab() {
     const hives = (mState.data && mState.data.hives) || [];
-    const cloudCfgHome = loadCloudCfg();
-    const isCloudHome = CS.isConfigured && CS.isConfigured(cloudCfgHome);
     if (mState.selectedHiveId) {
       const found = hives.find((h) => h.id === mState.selectedHiveId);
       if (found) return renderHiveDetail(found);
@@ -2546,16 +2526,6 @@
     ];
     return `
       <div id="mPtrBanner" class="m-ptr-pill">⬇️ Yenilemek için bırakın</div>
-      ${hives.length === 0 && !isCloudHome ? `
-        <div class="m-card" style="border:1.5px solid #ea580c; background:rgba(255,247,237,0.96);">
-          <h3 style="margin:0 0 6px;">🔗 Masaüstü Kovanlarını Bağla</h3>
-          <p style="margin:0 0 10px; font-size:13px;">Henüz eşitleme kodu kayıtlı değil. PC uygulamasındaki <strong>Ayarlar → Bulut & HTTPS</strong> kodunu girin veya QR okutun.</p>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="m-btn m-btn-primary m-btn-sm" data-go-settings-sync="1">🔑 Kod Gir</button>
-            <button type="button" class="m-btn m-btn-sm" data-go-qr-sync="1">📷 QR Okut</button>
-          </div>
-        </div>
-      ` : ''}
       <div class="m-card m-hero-card">
         <div class="m-card-head" style="margin-bottom:4px;">
           <div>

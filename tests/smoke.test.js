@@ -312,7 +312,7 @@ async function testMobileApp() {
   assert.ok(makeEl('mContent').innerHTML.length > 50, 'Mobile app should render non-empty HTML');
   assert.ok(makeEl('mContent').innerHTML.includes('Arılık Özeti'), 'Mobile home should include Hero Summary card');
   assert.ok(makeEl('mContent').innerHTML.includes('Bugün Ne Yapayım?'), 'Mobile home should include Bugün Ne Yapayım section');
-  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.15'), 'Mobile home should display version v1.7.15');
+  assert.ok(makeEl('mContent').innerHTML.includes('v1.7.16'), 'Mobile home should display version v1.7.16');
   const manifestRaw = JSON.parse(fs.readFileSync(path.join(rootDir, 'src', 'mobile', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifestRaw.id, './', 'manifest.json must define id for WebAPK');
   assert.ok(manifestRaw.icons.every((ic) => ic.purpose === 'any' || ic.purpose === 'maskable'), 'manifest icons should have separate any/maskable purpose');
@@ -334,6 +334,13 @@ async function testMobileApp() {
   assert.ok(mobHtml.includes('id="btnDrawerThemeToggle"'), 'Mobile drawer must contain light/dark theme toggle button');
   for (const tabName of ['home', 'flora', 'hives', 'calendar', 'analyze', 'alerts', 'notes', 'settings']) {
     assert.ok(mobHtml.includes(`data-mtab="${tabName}"`), `Mobile drawer must include tab ${tabName}`);
+  }
+  // Test all mobile tabs render without throwing ("Ekran Yüklenemedi")
+  for (const navEl of sandbox.document.querySelectorAll('[data-mtab]')) {
+    if (typeof navEl.onclick === 'function') {
+      navEl.onclick();
+      assert.ok(!makeEl('mContent').innerHTML.includes('Ekran Yüklenemedi'), `Mobile tab ${navEl.getAttribute('data-mtab')} must render without error`);
+    }
   }
   assert.ok(mobRaw.includes('openVoiceNoteAndStartRecording'), 'mobile.js must support voice note recording command');
   assert.ok(mobRaw.includes('openNotesScreenForWriting'), 'mobile.js must support opening notes writing screen');
